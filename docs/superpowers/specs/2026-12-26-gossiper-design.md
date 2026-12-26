@@ -443,7 +443,44 @@ this is found before agents collect many records in the wrong shape.
 - More editors
 - The merge animation for personas (the data model has personas from the start)
 - Point-of-view mode (the data model supports it from the start, see 3.6)
+- Fan stories from a point of view (see section 10)
 - Progress mapping for anime and manga
 - One snapshot per progress step
 - English
 - Other universes and real-world data
+
+## 10. Later feature: fan story from a point of view
+
+A fan often wants a scene from the point of view of a character the author did not cover.
+The app can help an AI write it, because the data says what that character knows,
+believes, feels and calls other people at that moment.
+
+This is not part of the first four milestones. It needs point-of-view mode first.
+
+### 10.1 How it works
+
+1. The reader picks an event and a viewer.
+2. The app builds a **brief** as text: the event, what came before, what the viewer knows
+   and believes, their forms of address and feelings. It uses only records inside the
+   reader's limit.
+3. The reader then has two choices:
+   - **Copy the brief** and paste it into any AI tool they use. This works for everyone.
+   - **Generate here with their own AI key.** The browser sends the brief to the AI
+     provider directly. The story appears on the page.
+4. The reader copies or downloads the story.
+
+### 10.2 Rules
+
+| Rule | Detail |
+|---|---|
+| The app never saves a story | Not in the database, not in the snapshot. It exists only in the reader's browser until they leave the page. |
+| The app never receives the key | The key goes from the browser to the AI provider only. By default it is kept only until the tab closes. Saving it in the browser is a choice the reader makes. |
+| A story is never a source | It cannot become a claim. |
+| Every story is labelled | The text starts with a fixed notice: AI-written fan story, not canon, built from Gossiper data up to the reader's limit. The notice is part of the copied and downloaded text. |
+| The reader pays their provider | The app has no generation cost and needs no visitor accounts. |
+
+### 10.3 To check before building
+
+- The publisher's guidelines for fan works of each universe.
+- Which AI providers allow calls directly from a browser, and how.
+- How fan communities for the universe feel about AI-written stories.
