@@ -179,6 +179,19 @@ time bounds as other claims, and a field that says whether it is true, false or 
 The link between a persona and its entity has its own "known by" list. So one character
 can know that two personas are the same person while another does not.
 
+#### Every view has a viewer
+
+The map is always drawn from a point of view. The default viewer is the reader.
+
+| Viewer | What it knows | Its time axis |
+|---|---|---|
+| The reader (default) | Everything up to the reader's limit | Volume position |
+| The all-knowing viewer ("show everything") | Everything | None |
+| An entity (later) | What that entity knows and believes at the playhead | In-world time |
+
+The reader is always the outer viewer. An entity's view is cut by the reader's limit as
+well, so it shows only what both the entity and the reader know.
+
 #### Point-of-view mode (later)
 
 The reader picks an entity as the viewer. The map then shows only what that entity knows
