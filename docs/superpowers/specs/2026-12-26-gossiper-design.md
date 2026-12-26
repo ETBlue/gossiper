@@ -472,12 +472,12 @@ Rejection reasons are saved and given to agents in later runs.
 
 | Step | What is built | Result |
 |---|---|---|
-| 1. Model and sample data | Tables, access rules, about 10 hand-written characters | The model is proven on the hard cases: a name change, a secret that one character learns later, a false belief, a persona, a group change, an undated event, an event whose order differs between two versions |
+| 1. Model and sample data | The model as types and validation, the snapshot builder, a made-up test universe that covers every hard case, and a small 小書痴的下剋上 sample of about 10 characters | The model is proven on the hard cases: a name change, a secret that one character learns later, a false belief, a persona, a group change, an undated event, an event whose order differs between two versions |
 | 2. Map, read-only | Graph, frames, anchor and depth, line modes, panels | The sample data can be explored |
 | 3. Time | Both timelines, reader's limit, playhead, spoiler notice, names over time | The map changes over the story |
 | 3b. Time-axis test | A small 3D test with the sample data | The owner decides whether to continue it |
 | 4. Profile page | Full page with small graph and forms of address table | One character can be read in depth |
-| 5. Admin | Login, queue, edit, approve, reject, conflicts | Records can be managed by hand |
+| 5. Admin | Database tables and access rules, login, queue, edit, approve, reject, conflicts | Records can be managed by hand |
 | 6. Ingest and publish | Agent API, validation, snapshot, preview, versions | Agent proposals can be received and published |
 | 7. Collection | Agent instructions and the four runs | 第一部 and 第二部 are filled |
 | 8. Polish | Small screens, list view, speed, accessibility, text review | The link can be shared |
