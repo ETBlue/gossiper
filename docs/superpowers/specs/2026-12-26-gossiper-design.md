@@ -1,7 +1,7 @@
 # Gossiper: design
 
 Date: 2026-12-26
-Status: agreed in brainstorming, not yet planned or built
+Status: design approved; plan for steps 1 and 2 written
 
 ## 1. What Gossiper is
 
@@ -20,13 +20,15 @@ the author and the naming style with them. It does not share code, tech or visua
 | Topic | Decision |
 |---|---|
 | Main experience | Explore a graph. A timeline control changes the graph over the story. Each character also has a profile page. |
-| Line content | A line can carry any gossip: relationship, form of address, thoughts, secrets, debts and more. Lines have a direction. Several lines can exist between the same two characters. |
-| Certainty | Every record has a label: canon, author statement (fanbook), implied, fan theory. |
+| Line content | A line can carry any gossip: relationship, form of address, thoughts, beliefs, debts and more. Lines have a direction. Several lines can exist between the same two characters. |
+| Certainty and sources | Every claim, event, name, order link and "known by" entry has a certainty label and at least one source. The labels are: canon, author statement (fanbook), implied, fan theory. Entities and groups have neither. They only exist. Their names and claims carry the proof. |
+| Knowledge | "Known by" is the only way to say who knows what. There is no "secret" kind. Anyone who is not in "known by" does not know. See 3.6. |
+| Same person | Faces are never merged. Each face is its own entity. A `same-person` claim links two entities that are one person. See 3.6. |
 | Data storage | A database with an admin page. |
 | Who writes | Only the owner approves. Agents only propose. Visitors only read. |
-| Language | TW Mandarin is the main language. The Japanese original is stored for every name and form of address. |
-| Progress steps | Part and light novel volume. |
-| Versions | No parent and no branch. Each record says where it stands in each version. The light novel is the default version for the first data set. The owner sets the default per universe. |
+| Language | TW Mandarin is the main language. The Japanese original is stored for every name and form of address, and for other text when the translation loses meaning. |
+| Progress steps | Steps belong to a version. For the light novel they are part and volume. |
+| Versions | No parent and no branch. Each record says where it stands in each version. A universe has one reference version, fixed when the universe is created, and one default version, which the owner can change at any time. For the first data set both are the light novel. See 3.7. |
 | Time | Two axes: volume position and in-world time. |
 | Hosting | Supabase (Postgres, login, access rules, functions) and a static React front end. Visitors read a published snapshot. |
 | First data scope | 第一部 and 第二部, core cast of about 40 to 60 characters. About 10 key pairs get full depth. Other pairs get light data. |
@@ -40,30 +42,41 @@ the author and the naming style with them. It does not share code, tech or visua
 | Record | What it holds |
 |---|---|
 | **Universe** | One story world and everything told in it, in every version (web novel, light novel, manga, anime). Shown as 作品 in the interface. It holds its versions (see 3.7) and the in-world calendar. For real-world gossip later, a universe is one area of the real world. |
-| **Entity** | A character, and later a real person. Has one permanent ID. Short description, image. |
-| **Persona** | One face of an entity, used when the reader does not yet know that two faces are the same person. Each has its own names and claims. The link to its entity has a "revealed at" position and a "known by" list. See 3.6. |
-| **Name** | A name of an entity or persona. See 3.3. |
+| **Entity** | A character, and later a real person. Has one permanent ID. Short description, image. An entity is always one node. When two entities are the same person, a `same-person` claim links them. See 3.6. |
+| **Name** | A name of an entity. See 3.3. |
 | **Group** | Something entities belong to. Has a kind (family, company, temple, duchy, noble rank, retainer group and so on) and an optional parent group. |
 | **Claim** | One line or one fact. See 3.2. |
 | **Event** | Something that happened. Lists the entities involved and each one's role. Has in-world time. See 3.4. |
 | **Period** | A named span of in-world time. Can sit inside another period. |
 | **Source** | Where a fact comes from: publication (a novel volume, a fanbook, a web page), chapter or fanbook Q&A number, link. |
 
+Rules for all records:
+
+- **Certainty and sources.** Every claim, event, name, order link and "known by" entry has a
+  certainty label and at least one source. One exception: a "known by" entry may leave both
+  out. Then it takes them from its record. Entities and groups have no certainty and no
+  source. They only exist. Their names and claims carry the proof.
+- **IDs.** Every record has a permanent ID. In a real universe the IDs of entities, groups,
+  claims, names, events and periods have no meaning, for example `e-0007`, `g-0003`,
+  `c-0142`. So an ID in a page address cannot leak a name or a fact. The made-up test
+  universe keeps readable IDs, because it has nothing to spoil.
+
 ### 3.2 Claim
 
-A claim says: from A, toward B, of this kind, with this content.
+A claim says: from A, toward B, of this kind, with this content. A claim of kind `fact` is
+about A alone and has no B.
 
 | Field | Meaning |
 |---|---|
-| From, toward | Entity to entity, entity to group, or group to group. |
+| From, toward | Entity to entity, entity to group, group to group, or one entity alone for a `fact`. |
 | Direction | One-way or mutual. |
 | Kind | From an open list (below). A new kind is a new row, not a code change. |
 | Sub-type | For relationships: family, romance, employment, loyalty, rivalry and so on. Sets line colour. |
-| Content | A short label for the map and a longer note for the panel. TW Mandarin, plus the Japanese original when it matters. |
+| Content | A short label for the map and a longer note for the panel. TW Mandarin. The Japanese original is stored for every form of address, and for other text when the translation loses meaning. |
 | Tone | Positive, negative, mixed, neutral. |
-| Happens from, happens until | In-world bounds. Each can be a volume, an event or a period. Ended claims keep their end point and are never deleted. |
+| Happens from, happens until | In-world bounds. Each is an event, a period or a fuzzy date. See 3.4. Ended claims keep their end point and are never deleted. |
 | Reader learns at | A progress step, per version. The spoiler filter uses this field. See 3.7. |
-| Known by | A list of who knows this and since when. This is how secrets work. See 3.6. |
+| Known by | A list of who knows this and since when. Anyone who is not in the list does not know it. See 3.6. |
 | Certainty | Canon, author statement, implied, fan theory. |
 | Applies to | The versions where this claim is true. Empty means all. See 3.7. |
 | Sources | One or more. Required. |
@@ -77,32 +90,40 @@ Starting kinds:
 | Relationship | Either | Parent and child, master and apprentice, guardian, employer |
 | Form of address | One-way | What A calls B, and from when |
 | Thought or feeling | One-way | What A thinks of B, with tone |
-| Secret | Either | Something A knows about B, with "known by" |
+| Fact (`fact`) | None. One entity alone. | A fact about A, for example a character's true origin. Shown in the node panel and the profile, not as a line. |
+| Same person (`same-person`) | Mutual | A and B are the same person. See 3.6. |
 | Debt or favour | One-way | A owes B |
 | Membership | Entity to group | A belongs to this group, from when until when |
 | Belief | One-way | What A believes about B, true or false. See 3.6. |
 | Other gossip | Either | Anything else worth recording |
 
+There is no "secret" kind. Any claim of any kind can be something that few people know.
+"Known by" says who knows it.
+
 ### 3.3 Names over time
 
-An entity has one permanent identity and many names.
+An entity has one permanent identity and many names. A name change that the story shows
+openly stays one entity with names over time. For example 梅茵 becomes 羅潔梅茵. Section 3.6
+says when two entities are used.
 
 | Field | Meaning |
 |---|---|
-| Text | TW Mandarin and Japanese |
+| Text | TW Mandarin and the Japanese original. Both are stored for every name. |
 | Kind | Main name, nickname, title, alias, false name |
-| Used from, used until | In-world bounds. Each can be an event. |
+| Used from, used until | In-world bounds. Each is an event, a period or a fuzzy date. See 3.4. |
 | Reader learns at | A progress step, per version |
-| Known by | A list of who knows this name and since when. See 3.6. |
-| Source, certainty | As for any record |
+| Known by | A list of who knows this name and since when. Empty means "not recorded", as for a claim. See 3.6. |
+| Source, certainty | Required, as for a claim |
 
 Rules:
 
 - A node label shows the main name that is valid at the playhead and inside the reader's
-  limit.
+  limit. Section 3.4 says when a name is valid.
+- A name counts as ended for a viewer only when that viewer can see its end. Until then it
+  is shown as current.
 - Search finds an entity by any name the reader may see.
-- Page addresses use the permanent ID, never a name. A shared link must not leak a later
-  name.
+- Page addresses use the permanent ID, never a name. In a real universe the ID has no
+  meaning (see 3.1). A shared link must not leak a later name.
 
 ### 3.4 Time
 
@@ -132,36 +153,72 @@ The app computes the order:
   fixed.
 - No time data: the event appears on the volume timeline, and in an "undated" list on the
   in-world view.
+- An order link is hidden from a viewer while either of its two events is hidden.
+
+#### Time bounds
+
+"Happens from", "happens until", "used from" and "used until" are time bounds. A time bound
+is always in-world: an event, a period or a fuzzy date. It is never a volume.
+
+When a viewer can see a bound:
+
+| The bound is | The viewer can see it when |
+|---|---|
+| An event | That event is visible to the viewer |
+| A period or a fuzzy date | The bound's own "reader learns at" is inside the reader's limit. This field is optional. When it is missing, the bound uses its record's "reader learns at". |
+
+When a record is valid at the playhead:
+
+| Time mode | The record has started when | The record has ended when |
+|---|---|---|
+| Volume order | The reader has learned the record | The reader has learned its end |
+| In-world order | The computed in-world order puts its start at or before the playhead | The computed in-world order puts its end at or before the playhead |
+
+In both modes the reader's limit still hides what the reader has not learned. So a claim,
+a membership or a name counts as ended for a viewer only when that viewer can see its end.
+Until then it is shown as current.
 
 ### 3.5 Computed values
 
-Nobody writes these by hand.
+Nobody writes these by hand. All of them count only records the viewer may see.
 
-- **Interaction strength:** the count of shared events per pair, per part. Sets line
-  thickness.
-- **Importance:** the count of approved claims and events per entity. Sets node size.
-- **Level:** the number of steps from the anchor at the playhead. Computed only from
-  records the reader may see.
+- **Interaction strength:** one count per pair: the number of visible events that both
+  take part in. Sets line thickness.
+- **Importance:** the count of visible claims and events per entity. Sets node size.
+- **Level:** the number of steps from the anchor at the playhead. A `same-person` claim
+  counts as a normal tie.
 
-### 3.6 Knowledge, beliefs and personas
+### 3.6 Knowledge, beliefs and same person
 
 #### Known by
 
-"Known by" on a claim, a name or a persona link is a list of entries. Each entry says who
-knows it and since when.
+No one inside the story knows everything. Only the author does. So every claim, event and
+name can be unknown to some characters. There is no "secret" kind. "Known by" is the only
+way to say who knows what. Anyone who is not in "known by" does not know.
+
+"Known by" on a claim, an event or a name is a list of entries. Each entry says who knows
+it and since when.
 
 | Field | Meaning |
 |---|---|
-| Knower | Everyone, a group ("known inside the temple"), or one entity |
-| Since | In-world time. Can be an event. Empty means from the start. |
-| Source, certainty | As for any record |
+| Knower | One of: `common` (common knowledge in the universe), a group ("known inside the temple"), or one entity |
+| Since | In-world time: an event, a period or a fuzzy date. Empty means from the start. |
+| Source, certainty | Each entry has its own. An entry may leave both out. Then it takes them from its record. |
+
+Rules:
+
+| Rule | Detail |
+|---|---|
+| A group knower | Means the members of the group at that time. A new member learns it on joining. |
+| Empty "known by" | Means "not recorded". It does not mean "nobody" or "everybody". |
+| What the app assumes when it is empty | The record is known by the entities it involves, and by entities who share a group of kind family, company, temple or retainers with one of them at that time. The panel labels this "assumed". |
+| Only some people know | List them. A list is never widened by the assumed rule. |
+| Hidden entries | A "known by" entry is hidden from the reader while its "since" event is hidden. An entry with no "since" is visible with its record. |
+| Unclear order | For a character viewer: when the in-world order of the "since" event and the playhead is unclear, the character does not know yet. |
 
 The reader is treated as one more knower. "Reader learns at" means: the reader knows this
-from this volume on. So the spoiler filter and a character's point of view are the same
+from this step on. So the spoiler filter and a character's point of view are the same
 filter with a different viewer.
-
-When "known by" is empty, the app assumes that a public claim is known by entities who
-share a group with the entities involved. The panel labels this as "assumed".
 
 #### Belief
 
@@ -169,16 +226,32 @@ A belief is a claim kind. It records what an entity believes, which can be false
 example "A believes B is dead". It is different from not knowing. A belief has the same
 time bounds as other claims, and a field that says whether it is true, false or unknown.
 
-#### Persona or "known by"
+The truth value has its own "reader learns at". Before that step the truth shows as
+unknown. So the reader can know that A believes something long before the reader learns
+that A is wrong.
 
-| Case | Who does not know | What to use |
-|---|---|---|
-| A character changes name, and the reader follows it | Some characters | Names over time, with "known by". One node. |
-| A character has a second identity that the reader knows from the start | Some characters | Two names on one entity, with "known by". One node. |
-| Two characters are later revealed to the reader as one person | The reader | Personas. Two nodes, then one. |
+#### One entity or two
 
-The link between a persona and its entity has its own "known by" list. So one character
-can know that two personas are the same person while another does not.
+Faces are never merged. Every face is its own entity, with its own names and claims, and
+it is always one node. When two entities are the same person, a claim of kind `same-person`
+(mutual) says so. Like any claim it has sources, certainty, "reader learns at" and "known
+by".
+
+| Case | What to use |
+|---|---|
+| The story shows a name change openly, and no viewer takes the two names for two people. Example: 梅茵 becomes 羅潔梅茵. | One entity with names over time. "Known by" on a name says who knows that name. |
+| At least one viewer, the reader or a character, takes the two faces for different people. Example: 江戶川柯南 and 工藤新一. | Two entities, plus a `same-person` claim between them. |
+
+How a `same-person` claim behaves:
+
+- A viewer who knows it sees a line of its own style between the two nodes.
+- A viewer who does not know it sees two unrelated nodes. Nothing else connects them.
+- It counts as a normal tie for levels.
+- Importance and names are not combined. Each entity keeps its own.
+
+Example: 江戶川柯南 and 工藤新一 are two entities. The reader learns the `same-person` claim at
+the first step. Most characters are not in its "known by". So in their point of view the
+two nodes have no line between them.
 
 #### Every view has a viewer
 
@@ -186,9 +259,12 @@ The map is always drawn from a point of view. The default viewer is the reader.
 
 | Viewer | What it knows | Its time axis |
 |---|---|---|
-| The reader (default) | Everything up to the reader's limit | Volume position |
-| The all-knowing viewer ("show everything") | Everything | None |
+| The reader (default) | Everything up to the reader's limit, in one chosen version | Volume position |
+| The reader with no limit ("show everything") | Everything in one chosen version | Volume position. The playhead works as usual. |
 | An entity (later) | What that entity knows and believes at the playhead | In-world time |
+
+"Show everything" is not a separate kind of viewer. It is the reader with the limit taken
+away.
 
 The reader is always the outer viewer. An entity's view is cut by the reader's limit as
 well, so it shows only what both the entity and the reader know.
@@ -196,10 +272,10 @@ well, so it shows only what both the entity and the reader know.
 #### Point-of-view mode (later)
 
 The reader picks an entity as the viewer. The map then shows only what that entity knows
-and believes at the playhead: claims, names, and personas merged only if the viewer knows
-the link. The reader's limit still applies on top. The model supports this from the
-start, so that agents collect the right data. The view itself is built after the first
-data set exists.
+and believes at the playhead: claims, events and names. A `same-person` line is drawn only
+if the viewer knows that claim. The reader's limit still applies on top. The model supports
+this from the start, so that agents collect the right data. The view itself is built after
+the first data set exists.
 
 ### 3.7 Versions
 
@@ -214,12 +290,17 @@ where it stands in each version.
 |---|---|
 | Name | For example light novel, manga, anime season 1 |
 | Progress steps | This version's own steps: parts and volumes, or episodes |
-| Default | One version per universe is the default. The owner sets it in the admin page. For 小書痴的下剋上 it is the light novel. |
+| Reference | Exactly one version per universe is the reference version. It is fixed when the universe is created and never changes. Step tables point to it. Every record that applies to it must have a "reader learns at" in it. |
+| Default | Exactly one version per universe is the default version. It is what a new visitor sees first. The owner can change it at any time in the admin page. |
+
+Reference and default are two roles. One version can have both. For 小書痴的下剋上 both are
+the light novel.
 
 #### Version info on a record
 
-Claims, events, names, group memberships, order links and "known by" entries all carry
-version info.
+Claims, events, names, order links and "known by" entries all carry version info. A
+membership is a claim, so it is covered. Entities and groups carry it too: it says at
+which step the reader learns that they exist.
 
 | Field | Meaning |
 |---|---|
@@ -235,8 +316,10 @@ conflicts inside one version only.
 
 Writing a position by hand for every record in every version is too much work. So:
 
-- Each version can have a **step table** that says which step of the default version each
-  of its steps equals. It is a tool for filling in values, not a link between versions.
+- Each version that is not the reference version can have a **step table** that says which
+  step of the reference version each of its steps equals. It is a tool for filling in
+  values, not a link between versions. Changing the default version does not change any
+  step table, because step tables point only to the reference version.
 - A record's position in a version comes from the step table, unless the record has its
   own value for that version. A record with a changed order gets its own value.
 - The publish function writes the final position for every record in every version into
@@ -247,12 +330,13 @@ Writing a position by hand for every record in every version is too much work. S
 
 #### For the reader
 
-- The reader as a viewer is a version plus a limit.
+- The reader as a viewer is a version plus a limit. "Show everything" takes the limit
+  away. It does not mix versions.
 - A version selector lets the reader choose the version they follow. It is built when a
   second version has enough data. Until then the default version is used.
 - A compare view of two versions, with differences marked, is a later idea.
 
-For the first data set, agents collect the light novel as the default version, and mark
+For the first data set, agents collect the light novel as the reference version, and mark
 web novel differences where a source states them.
 
 ### 3.8 Real-world gossip later
@@ -281,7 +365,10 @@ Certainty and "known by" already exist. The model does not need a redesign.
   relationship sub-type, with badges for other kinds. *Multiple* draws one curved line per
   claim kind.
 - **Arrows** appear when the two directions differ.
-- **Line style:** solid is public, dashed is secret, grey is ended.
+- **Line style:** dashed means that the claim's "known by" lists only named entities (no
+  group, and not `common`). Every other line is solid. Grey means ended. An ended claim
+  stays on the map as a grey line after its end. A `same-person` line has a style of its
+  own.
 - **Group frames:** the "group by" selector picks which kind of group draws the frames,
   because an entity belongs to several groups at once.
 - **Group lines:** claims between groups are drawn between frames.
@@ -293,7 +380,9 @@ Certainty and "known by" already exist. The model does not need a redesign.
 | The anchor is at the centre | It never moves over time. |
 | Distance shows level | Level 1 on the first ring, level 2 on the second, and so on. |
 | Direction shows group | Each group has a sector. Members stay together. |
-| Direction is fixed over time | It changes only when the entity changes group. |
+| Direction does not follow the playhead | Sectors are computed from everything inside the reader's limit, not from one moment. So moving the playhead does not change a node's direction. |
+| What can change a direction | A change of one of these: anchor, depth, "group by", version, the reader's limit. |
+| An entity in two groups of the same kind | It uses the group it joined first. |
 | Distance can change over time | An entity moves inward or outward when its level changes. |
 | Changing the anchor | The map rearranges with an animation. |
 
@@ -302,12 +391,21 @@ centre) or a group (its frame at the centre).
 
 Further rules:
 
-- The layout has no random part. The same anchor, depth and playhead give the same map.
-- If the playhead is before the anchor's first appearance, the anchor is drawn faint at
-  the centre.
+- The layout has no random part. The same input gives the same map. The inputs are:
+  anchor, depth, "group by", version, the reader's limit, playhead and line mode.
+- If the viewer may see the anchor, but the anchor has not yet appeared at the playhead,
+  the anchor is drawn faint at the centre. "Drawn faint" applies only to this case.
+- An entity the viewer may not see is never drawn, not even faint.
 - When a ring is too crowded, groups fold into one frame with a count and open on click.
-- A shared link stores anchor, depth, playhead and line mode. It does not store the
-  sender's reader limit.
+
+Shared links:
+
+| Rule | Detail |
+|---|---|
+| A link stores | Universe, anchor, depth, line mode, "group by", version, time mode and playhead. |
+| A link never stores | The sender's reader limit. The receiver's own limit applies. |
+| The anchor is not visible to the receiver | The map uses the universe's default anchor and shows a short notice. |
+| The playhead is past the receiver's limit | The playhead moves to the limit. |
 
 ### 4.4 Timeline control
 
@@ -321,20 +419,27 @@ The spoiler filter uses "reader learns at" in both modes.
 
 ### 4.5 Panels and profile page
 
-- Every panel (node, line, group) shows only what is valid at the playhead and inside the
-  reader's limit. It updates when the playhead moves.
+- Every panel (node, line, group) shows only what has started at the playhead and is
+  inside the reader's limit. It updates when the playhead moves.
 - Each panel has a switch: "at this moment" (default) or "everything up to my limit".
+- "At this moment" lists current items first. Ended items are folded below them. An item
+  counts as ended only when the viewer can see its end (see 3.4).
+- The node panel has a block for claims of kind `fact`. A fact is not a line, so this
+  block and the profile page are where it is shown.
+- A claim with an empty "known by" shows the assumed knowers with the label "assumed"
+  (see 3.6).
 - The line panel lists all claims for the pair, split by direction and grouped by kind,
   each with certainty and source. Related events follow, in order.
 - The group panel lists members, the group's claims and its events.
-- The profile page shows names over time, groups over time, a small graph of the
+- The profile page shows names over time, groups over time, facts, a small graph of the
   entity's links, a table of forms of address in both directions, and events in order. It
-  follows the same rule and has the same switch.
+  follows the same rules and has the same switch.
 
 ### 4.6 First visit and small screens
 
 - First visit: a spoiler notice, then the reader picks a limit. The choice is saved in the
-  browser. A "show everything" choice exists.
+  browser. A "show everything" choice exists. It is the reader with no limit, in the
+  chosen version. The playhead works as usual.
 - Small screens: the graph fills the screen. A list view of entities is a second way in.
 
 ### 4.7 The 3D time-axis view (to be tested)
@@ -380,7 +485,7 @@ it or drop it. The first version does not depend on it.
 | Login | Supabase Auth. One account. |
 | Access rules | Row Level Security. Only the owner's account can change or approve records. |
 | Ingest function | The only way in for agents. Checks the API key and the record shape. Saves as *proposed*. |
-| Publish function | Builds a JSON snapshot of approved records per universe. Keeps numbered versions. Can also build a draft snapshot for preview. |
+| Publish function | Builds a JSON snapshot of approved records per universe. Keeps numbered releases. Can also build a draft snapshot for preview. |
 | Front end | React, TypeScript, Vite, on a static host. Loads the snapshot once. Filters in the browser. |
 | 2D graph | Cytoscape.js with positions computed by the app. To be confirmed by a small test at the start of step 2. |
 | 3D view | Custom three.js, using the same position function. |
@@ -416,7 +521,7 @@ Notes:
     storage, so that it stays reachable while the project is paused. Whether a paused
     project still serves stored files was not checked.
   - There are no automatic backups. The publish function must also save a full export of
-    the data, and the numbered snapshots are kept outside Supabase.
+    the data, and the numbered releases are kept outside Supabase.
   - Not found on the pages: what counts as activity for pausing, and what happens when a
     Free limit is passed.
 
@@ -438,9 +543,12 @@ Rules for agents:
   such as a form of address.
 - Do not copy in bulk from sites that block automated readers.
 - For the key pairs, record who knows each claim and since when. Leave "known by" empty when
-  the source does not say. Do not guess.
-- A record without a source, a certainty label or a "reader learns at" position is
-  rejected by the ingest function.
+  the source does not say. Empty means "not recorded". Do not guess.
+- When the reader or a character takes two faces for different people, propose two
+  entities and a `same-person` claim. Never propose one entity for them.
+- A claim, event, name or order link without a source or a certainty label is rejected by
+  the ingest function. So is a record that applies to the reference version and has no
+  "reader learns at" position in it.
 
 ### 6.2 Sources
 
@@ -459,12 +567,13 @@ No TW Mandarin fan wiki was found.
 |---|---|
 | Review queue | Grouped by pair or by entity |
 | Record view | The record, its source, the check agent's notes, similar existing records |
-| Actions | Approve, edit then approve, reject with a reason, merge with a duplicate |
+| Actions | Approve, edit then approve, reject with a reason, join with a duplicate record of the same fact. Two entities are never joined into one. |
 | Bulk approve | For low-risk records |
 | Conflict list | Time order conflicts and records that disagree |
 | Preview | Opens the real map with a draft snapshot, behind login, with a clear banner. A switch chooses approved only, or approved plus proposed. New, changed and removed items are marked and listed. The reader's limit can be set to any volume to check spoilers. |
 | Publish | Rebuilds the public snapshot and shows a summary of changes |
-| Restore | Brings back an earlier published version |
+| Restore | Brings back an earlier numbered release |
+| Default version | Sets which version a new visitor sees first. The reference version cannot be changed here. |
 
 Rejection reasons are saved and given to agents in later runs.
 
@@ -472,13 +581,13 @@ Rejection reasons are saved and given to agents in later runs.
 
 | Step | What is built | Result |
 |---|---|---|
-| 1. Model and sample data | The model as types and validation, the snapshot builder, a made-up test universe that covers every hard case, and a small 小書痴的下剋上 sample of about 10 characters | The model is proven on the hard cases: a name change, a secret that one character learns later, a false belief, a persona, a group change, an undated event, an event whose order differs between two versions |
+| 1. Model and sample data | The model as types and validation, the snapshot builder, a made-up test universe that covers every hard case, and a small 小書痴的下剋上 sample of about 10 characters | The model is proven on the hard cases: a name change, a fact that one character learns later, a false belief whose truth the reader learns later, two entities with a `same-person` link, a group change, an undated event, an event whose order differs between two versions, a relationship whose end the reader learns later |
 | 2. Map, read-only | Graph, frames, anchor and depth, line modes, panels | The sample data can be explored |
 | 3. Time | Both timelines, reader's limit, playhead, spoiler notice, names over time | The map changes over the story |
 | 3b. Time-axis test | A small 3D test with the sample data | The owner decides whether to continue it |
 | 4. Profile page | Full page with small graph and forms of address table | One character can be read in depth |
 | 5. Admin | Database tables and access rules, login, queue, edit, approve, reject, conflicts | Records can be managed by hand |
-| 6. Ingest and publish | Agent API, validation, snapshot, preview, versions | Agent proposals can be received and published |
+| 6. Ingest and publish | Agent API, validation, snapshot, preview, numbered releases | Agent proposals can be received and published |
 | 7. Collection | Agent instructions and the four runs | 第一部 and 第二部 are filled |
 | 8. Polish | Small screens, list view, speed, accessibility, text review | The link can be shared |
 
@@ -492,11 +601,24 @@ this is found before agents collect many records in the wrong shape.
 - The sample data set includes one case for each hard feature, and the tests use it.
 - The layout is tested for giving the same result from the same input.
 
+### 8.1 Edge cases
+
+Every edge case is written down in `docs/edge-cases.md`, as rules by example. Each case
+has an ID, one concrete example, the expected result and a status.
+
+- The file is kept up to date. A change to a rule in this design changes the matching
+  cases in the same commit.
+- A new edge case gets a row in the file in the same commit as its test. The test's title
+  starts with the case ID in square brackets, for example `[SP-03]`.
+- `pnpm check:cases` fails when a case with status `tested` has no test, or when a test
+  uses an ID that is not in the file.
+- A regression review runs `pnpm check:cases`, then reads the cases with status
+  `rule only` by hand against the app.
+
 ## 9. Not in the first version
 
 - Visitor accounts, comments, open contribution
 - More editors
-- The merge animation for personas (the data model has personas from the start)
 - Point-of-view mode (the data model supports it from the start, see 3.6)
 - Fan stories from a point of view (see section 10)
 - The version selector and the compare view (the data model has versions from the start, see 3.7)
@@ -510,7 +632,9 @@ A fan often wants a scene from the point of view of a character the author did n
 The app can help an AI write it, because the data says what that character knows,
 believes, feels and calls other people at that moment.
 
-This is not part of the first four milestones. It needs point-of-view mode first.
+This is not part of the four milestones that exist now: v0.1.0 (Map Prototype), v0.2.0
+(Admin and Publish), v0.3.0 (First Data Set) and v1.0.0 (Public Release). It needs
+point-of-view mode first.
 
 ### 10.1 How it works
 
