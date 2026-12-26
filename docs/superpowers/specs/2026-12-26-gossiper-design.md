@@ -11,7 +11,7 @@ from a spreadsheet) and Debater (a filterable view of discussion records). It sh
 the author and the naming style with them. It does not share code, tech or visual style.
 
 - **First data set:** 小書痴的下剋上 (本好きの下剋上).
-- **Later:** other ACG works, and real-world gossip.
+- **Later:** other ACG universes, and real-world gossip.
 - **Spoilers:** allowed, behind a notice and a reader-set limit.
 - **Data:** collected from the internet by AI agents, then reviewed by the owner.
 
@@ -38,7 +38,7 @@ the author and the naming style with them. It does not share code, tech or visua
 
 | Record | What it holds |
 |---|---|
-| **Work** | A story. Its progress steps (parts and volumes). Its in-world calendar. |
+| **Universe** | One story world and everything told in it, in every version (web novel, light novel, manga, anime). Shown as 作品 in the interface. It holds the progress steps (parts and volumes) and the in-world calendar. For real-world gossip later, a universe is one area of the real world. |
 | **Entity** | A character, and later a real person. Has one permanent ID. Short description, image. |
 | **Persona** | A public face of an entity. One entity can have several. Each has its own names and claims, and a "revealed at" position after which it merges with the entity. |
 | **Name** | A name of an entity or persona. See 3.3. |
@@ -46,7 +46,7 @@ the author and the naming style with them. It does not share code, tech or visua
 | **Claim** | One line or one fact. See 3.2. |
 | **Event** | Something that happened. Lists the entities involved and each one's role. Has in-world time. See 3.4. |
 | **Period** | A named span of in-world time. Can sit inside another period. |
-| **Source** | Where a fact comes from: work, volume, chapter or fanbook Q&A number, link. |
+| **Source** | Where a fact comes from: publication (a novel volume, a fanbook, a web page), chapter or fanbook Q&A number, link. |
 
 ### 3.2 Claim
 
@@ -57,7 +57,7 @@ A claim says: from A, toward B, of this kind, with this content.
 | From, toward | Entity to entity, entity to group, or group to group. |
 | Direction | One-way or mutual. |
 | Kind | From an open list (below). A new kind is a new row, not a code change. |
-| Sub-type | For relationships: family, romance, work, loyalty, rivalry and so on. Sets line colour. |
+| Sub-type | For relationships: family, romance, employment, loyalty, rivalry and so on. Sets line colour. |
 | Content | A short label for the map and a longer note for the panel. TW Mandarin, plus the Japanese original when it matters. |
 | Tone | Positive, negative, mixed, neutral. |
 | Happens from, happens until | In-world bounds. Each can be a volume, an event or a period. Ended claims keep their end point and are never deleted. |
@@ -115,11 +115,11 @@ An event can store in-world time in any mix of three ways. None is required.
 
 | Way | What is stored |
 |---|---|
-| Fuzzy date | An earliest and a latest point on the work's calendar, and a precision (day, season, year, wider) |
+| Fuzzy date | An earliest and a latest point on the universe's calendar, and a precision (day, season, year, wider) |
 | Inside a period | A link to a period |
 | Order link | Before, after, or at the same time as another event. Has its own source and certainty. |
 
-The calendar is defined per work. For 小書痴的下剋上 it is year plus season. A real-world
+The calendar is defined per universe. For 小書痴的下剋上 it is year plus season. A real-world
 data set later uses normal dates in the same fields.
 
 The app computes the order:
@@ -153,7 +153,7 @@ Certainty and "known by" already exist. The model does not need a redesign.
 | Area | Content |
 |---|---|
 | Centre | The graph. Nodes inside group frames. |
-| Top bar | Work title, search, filters for claim kind and certainty, "group by" selector, line mode switch. |
+| Top bar | Universe title, search, filters for claim kind and certainty, "group by" selector, line mode switch. |
 | Bottom | Timeline control, with a switch between volume order and in-world order. |
 | Right panel | Opens for a selected node, line or group. On small screens it is a sheet from the bottom. |
 
@@ -255,7 +255,7 @@ it or drop it. The first version does not depend on it.
                                       Publish function
                                               │
                                               ▼
-                               Snapshot file per work (JSON)
+                               Snapshot file per universe (JSON)
                                               │
  Visitors ──► Static front end (React) ◄──────┘
 ```
@@ -266,7 +266,7 @@ it or drop it. The first version does not depend on it.
 | Login | Supabase Auth. One account. |
 | Access rules | Row Level Security. Only the owner's account can change or approve records. |
 | Ingest function | The only way in for agents. Checks the API key and the record shape. Saves as *proposed*. |
-| Publish function | Builds a JSON snapshot of approved records per work. Keeps numbered versions. Can also build a draft snapshot for preview. |
+| Publish function | Builds a JSON snapshot of approved records per universe. Keeps numbered versions. Can also build a draft snapshot for preview. |
 | Front end | React, TypeScript, Vite, on a static host. Loads the snapshot once. Filters in the browser. |
 | 2D graph | Cytoscape.js with positions computed by the app. To be confirmed by a small test at the start of step 2. |
 | 3D view | Custom three.js, using the same position function. |
@@ -296,7 +296,7 @@ Notes:
 
   What this means for the design:
 
-  - The size limits are far above what one work needs.
+  - The size limits are far above what one universe needs.
   - A paused database does not stop the public map, because visitors read the snapshot.
     But the snapshot must then be served from the static host, not from Supabase file
     storage, so that it stays reachable while the project is paused. Whether a paused
@@ -384,4 +384,4 @@ this is found before agents collect many records in the wrong shape.
 - Progress mapping for anime and manga
 - One snapshot per progress step
 - English
-- Other works and real-world data
+- Other universes and real-world data
