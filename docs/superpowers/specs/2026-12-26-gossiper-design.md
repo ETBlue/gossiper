@@ -279,8 +279,32 @@ Notes:
   the reader's limit. A person who opens the developer tools can read hidden records. One
   snapshot per progress step is the stricter choice, and is left for later. It matters more
   for real-world data.
-- Supabase free tier limits (pausing when idle, size and traffic caps) must be checked on
-  the pricing page before the project is created.
+- Supabase Free plan limits, read from the Supabase pricing and docs pages on 2026-12-26:
+
+  | Item | Free plan |
+  |---|---|
+  | Active projects | 2 |
+  | Database size | 500 MB per project |
+  | File storage | 1 GB, 50 MB per file |
+  | Egress | 5 GB, plus 5 GB cached egress |
+  | Auth monthly active users | 50,000 |
+  | Edge Function invocations | 500,000 |
+  | Pausing | After 1 week of inactivity. Restored from the dashboard. |
+  | Backups | No automatic backups |
+
+  The next plan, Pro, starts at $25 per month with 8 GB database disk and 250 GB egress.
+
+  What this means for the design:
+
+  - The size limits are far above what one work needs.
+  - A paused database does not stop the public map, because visitors read the snapshot.
+    But the snapshot must then be served from the static host, not from Supabase file
+    storage, so that it stays reachable while the project is paused. Whether a paused
+    project still serves stored files was not checked.
+  - There are no automatic backups. The publish function must also save a full export of
+    the data, and the numbered snapshots are kept outside Supabase.
+  - Not found on the pages: what counts as activity for pausing, and what happens when a
+    Free limit is passed.
 
 ## 6. Collection and review
 
