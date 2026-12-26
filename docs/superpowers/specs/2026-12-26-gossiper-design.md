@@ -40,7 +40,7 @@ the author and the naming style with them. It does not share code, tech or visua
 |---|---|
 | **Universe** | One story world and everything told in it, in every version (web novel, light novel, manga, anime). Shown as 作品 in the interface. It holds the progress steps (parts and volumes) and the in-world calendar. For real-world gossip later, a universe is one area of the real world. |
 | **Entity** | A character, and later a real person. Has one permanent ID. Short description, image. |
-| **Persona** | A public face of an entity. One entity can have several. Each has its own names and claims, and a "revealed at" position after which it merges with the entity. |
+| **Persona** | One face of an entity, used when the reader does not yet know that two faces are the same person. Each has its own names and claims. The link to its entity has a "revealed at" position and a "known by" list. See 3.6. |
 | **Name** | A name of an entity or persona. See 3.3. |
 | **Group** | Something entities belong to. Has a kind (family, company, temple, duchy, noble rank, retainer group and so on) and an optional parent group. |
 | **Claim** | One line or one fact. See 3.2. |
@@ -62,7 +62,7 @@ A claim says: from A, toward B, of this kind, with this content.
 | Tone | Positive, negative, mixed, neutral. |
 | Happens from, happens until | In-world bounds. Each can be a volume, an event or a period. Ended claims keep their end point and are never deleted. |
 | Reader learns at | Volume position. The spoiler filter uses this field. |
-| Known by | Everyone, or a list of entities. This is how secrets work. |
+| Known by | A list of who knows this and since when. This is how secrets work. See 3.6. |
 | Certainty | Canon, author statement, implied, fan theory. |
 | Version | Which version of the story it applies to, if they differ: web novel, light novel, manga, anime. |
 | Sources | One or more. Required. |
@@ -79,6 +79,7 @@ Starting kinds:
 | Secret | Either | Something A knows about B, with "known by" |
 | Debt or favour | One-way | A owes B |
 | Membership | Entity to group | A belongs to this group, from when until when |
+| Belief | One-way | What A believes about B, true or false. See 3.6. |
 | Other gossip | Either | Anything else worth recording |
 
 ### 3.3 Names over time
@@ -91,7 +92,7 @@ An entity has one permanent identity and many names.
 | Kind | Main name, nickname, title, alias, false name |
 | Used from, used until | In-world bounds. Each can be an event. |
 | Reader learns at | Volume position |
-| Known by | Everyone, or a list of entities |
+| Known by | A list of who knows this name and since when. See 3.6. |
 | Source, certainty | As for any record |
 
 Rules:
@@ -141,7 +142,52 @@ Nobody writes these by hand.
 - **Level:** the number of steps from the anchor at the playhead. Computed only from
   records the reader may see.
 
-### 3.6 Real-world gossip later
+### 3.6 Knowledge, beliefs and personas
+
+#### Known by
+
+"Known by" on a claim, a name or a persona link is a list of entries. Each entry says who
+knows it and since when.
+
+| Field | Meaning |
+|---|---|
+| Knower | Everyone, a group ("known inside the temple"), or one entity |
+| Since | In-world time. Can be an event. Empty means from the start. |
+| Source, certainty | As for any record |
+
+The reader is treated as one more knower. "Reader learns at" means: the reader knows this
+from this volume on. So the spoiler filter and a character's point of view are the same
+filter with a different viewer.
+
+When "known by" is empty, the app assumes that a public claim is known by entities who
+share a group with the entities involved. The panel labels this as "assumed".
+
+#### Belief
+
+A belief is a claim kind. It records what an entity believes, which can be false. For
+example "A believes B is dead". It is different from not knowing. A belief has the same
+time bounds as other claims, and a field that says whether it is true, false or unknown.
+
+#### Persona or "known by"
+
+| Case | Who does not know | What to use |
+|---|---|---|
+| A character changes name, and the reader follows it | Some characters | Names over time, with "known by". One node. |
+| A character has a second identity that the reader knows from the start | Some characters | Two names on one entity, with "known by". One node. |
+| Two characters are later revealed to the reader as one person | The reader | Personas. Two nodes, then one. |
+
+The link between a persona and its entity has its own "known by" list. So one character
+can know that two personas are the same person while another does not.
+
+#### Point-of-view mode (later)
+
+The reader picks an entity as the viewer. The map then shows only what that entity knows
+and believes at the playhead: claims, names, and personas merged only if the viewer knows
+the link. The reader's limit still applies on top. The model supports this from the
+start, so that agents collect the right data. The view itself is built after the first
+data set exists.
+
+### 3.7 Real-world gossip later
 
 A real person is an entity. An article is a source. Dates replace the story calendar.
 Certainty and "known by" already exist. The model does not need a redesign.
@@ -323,6 +369,8 @@ Rules for agents:
 - Write facts in their own words. Give a source reference. Use only very short quotes,
   such as a form of address.
 - Do not copy in bulk from sites that block automated readers.
+- For the key pairs, record who knows each claim and since when. Leave "known by" empty when
+  the source does not say. Do not guess.
 - A record without a source, a certainty label or a "reader learns at" position is
   rejected by the ingest function.
 
@@ -356,7 +404,7 @@ Rejection reasons are saved and given to agents in later runs.
 
 | Step | What is built | Result |
 |---|---|---|
-| 1. Model and sample data | Tables, access rules, about 10 hand-written characters | The model is proven on the hard cases: a name change, a secret, a group change, an undated event |
+| 1. Model and sample data | Tables, access rules, about 10 hand-written characters | The model is proven on the hard cases: a name change, a secret that one character learns later, a false belief, a persona, a group change, an undated event |
 | 2. Map, read-only | Graph, frames, anchor and depth, line modes, panels | The sample data can be explored |
 | 3. Time | Both timelines, reader's limit, playhead, spoiler notice, names over time | The map changes over the story |
 | 3b. Time-axis test | A small 3D test with the sample data | The owner decides whether to continue it |
@@ -381,6 +429,7 @@ this is found before agents collect many records in the wrong shape.
 - Visitor accounts, comments, open contribution
 - More editors
 - The merge animation for personas (the data model has personas from the start)
+- Point-of-view mode (the data model supports it from the start, see 3.6)
 - Progress mapping for anime and manga
 - One snapshot per progress step
 - English
