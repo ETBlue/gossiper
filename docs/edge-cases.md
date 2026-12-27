@@ -80,8 +80,8 @@ of its own.
 | `KN-02` | Empty "known by" means "not recorded" | `rel-jia-yi` has an empty "known by". | `private: false`. It is not treated as known by nobody. | planned: PR C | `rel-jia-yi` |
 | `KN-03` | A group knower or `common` is not private | `claim-ended` is known by group `guild`. `claim-group-group` is known by `common`. | Both have `private: false`. | planned: PR C | `claim-ended`, `claim-group-group` |
 | `KN-04` | A "known by" entry may leave out certainty and sources | `fact-bing`: the `jia` entry has neither. The `ding` entry has certainty `implied` and its own source. The claim is `canon`. | In the snapshot the `jia` entry has certainty `canon` and the claim's source. The `ding` entry keeps `implied`. | planned: PR B | `fact-bing` |
-| `KN-05` | What the app assumes for an empty "known by" | `rel-jia-yi` has an empty "known by". `yi` is in `shop` (company) with `bing` and `geng`. | Assumed knowers: `jia` and `yi` (involved), and `bing` and `geng` while they share `shop` with `yi`. Not `ding`. The panel labels the list "assumed". | planned: later | `rel-jia-yi` |
-| `KN-06` | A written list is never widened | `fact-bing` is known by `jia` and `ding`. `yi` is in `house-a` with `jia`. | `yi` does not know it. The assumed rule is used only for an empty list. | planned: later | `fact-bing` |
+| `KN-05` | What the app assumes for an empty "known by" | `rel-jia-yi` has an empty "known by". `yi` is in `shop` (company) with `bing` and `geng`. | Assumed knowers: `jia` and `yi` (involved), and `bing` and `geng` while they share `shop` with `yi`. Not `ding`. The panel shows the list with the label "assumed". | planned: step 3 | `rel-jia-yi` |
+| `KN-06` | A written list is never widened | `fact-bing` is known by `jia` and `ding`. `yi` is in `house-a` with `jia`. | `yi` does not know it, and the panel does not list `yi`. The assumed rule is used only for an empty list. | planned: step 3 | `fact-bing` |
 | `KN-07` | A group knower means the members at that time | `claim-ended` is known by group `guild`. A new entity joins `guild` later. | The new member knows it from the moment of joining. Before that it does not. | planned: later | `claim-ended` |
 | `KN-08` | Unclear order: the character does not know yet | Viewer `ding`. `ding` knows `fact-bing` since `ev-reveal`. The playhead is at an event whose in-world order against `ev-reveal` is unclear. | `ding` does not know `fact-bing` at that playhead. | planned: later | `fact-bing`, `ev-reveal` |
 | `KN-09` | A character's view is cut by the reader's limit | Viewer `ding`, reader's limit 1. `ev-reveal` is learned at `p2v1`. | The view does not show that `ding` knows `fact-bing`, at any playhead. | planned: later | `fact-bing` |
@@ -129,7 +129,7 @@ of its own.
 | `NM-02` | An ended name stays as another name | Limit all. The node panel of `yi` is open. | It shows 新乙 as the name, and 測試乙 under other names in the ended block. At limit 1 it shows 測試乙, and 新乙 is not in the document. | planned: PR F | `name-yi`, `name-yi-new` |
 | `NM-03` | An old name that the reader learns late does not replace the current name | Hand-made. Main name X: learned at step 0, no end. Main name Y: learned at step 2, ended at an event learned at step 2. | At limit 2 the label is X. Y is listed as an ended name. | planned: PR C | hand-made |
 | `NM-04` | An entity with no visible main name is not shown | Hand-made. Entity `a` learned at step 0. Its only main name is learned at step 1. | At limit 0 `a` is not a node. | planned: PR C | hand-made |
-| `NM-05` | Search uses every name the reader may see, and no other | The search box of the top bar. | Limit all: 新乙 finds `yi`, and 測試乙 finds `yi`. Limit 1: 新乙 finds nothing. Limit all: 面具人 finds `mask` and not `xin`. | planned: PR F | `name-yi`, `name-yi-new`, `name-mask` |
+| `NM-05` | Search uses every name the reader may see, and no other | The search box of the top bar. | Limit all: 新乙 finds `yi`, and 測試乙 finds `yi`. Limit 1: 新乙 finds nothing. Limit all: 面具人 finds `mask` and not `xin`. Limit all: 測試公會 finds group `guild`. Limit 0: 新公會 finds nothing. | planned: PR F | `name-yi`, `name-yi-new`, `name-mask`, `name-guild`, `name-guild-new` |
 | `NM-06` | The Japanese original is required for names and forms of address | A name with no `ja`. A claim of kind `address` whose label has no `ja`. | Neither parses. | planned: PR B | hand-made |
 | `NM-07` | The IDs of a real universe have no meaning | The 小書痴的下剋上 sample, `data/bookworm/index.ts`. | Every entity, group, claim, name, event and period id matches `/^(e\|g\|c\|n\|ev\|pd)-\d{4}$/`. So a page address cannot leak a name. | planned: PR G | `bookworm` |
 | `NM-08` | A name that only some characters know | A name has "known by" with one entity. Viewer: another entity. | In that view the label does not use this name. | planned: later | |
@@ -163,6 +163,8 @@ of its own.
 | `GR-07` | The shape of a membership | A membership claim from a group to a group. | Problem `membership-shape`. | planned: PR B | hand-made |
 | `GR-08` | Frames, and a line between two groups | Limit all, anchor `jia`, depth all. | Group by family: frames for `house-a` and `house-b`. Group by company: frames for `shop` and `guild`, and `claim-group-group` is an edge between the two frames. | planned: PR E | `claim-group-group` |
 | `GR-09` | A crowded ring | A ring holds more nodes than fit. | Groups fold into one frame with a count. A click opens it. | planned: step 8 | |
+| `GR-10` | A group changes its name | Group `guild` is 測試公會 until `ev-leave`, then 新公會. `name-guild-new` and `ev-leave` are learned at `p1v2`. | Limit 0: the name is 測試公會. Limit 1: the name is 新公會, and `name-guild` is an ended name. The group panel shows it under other names in the ended block. | planned: PR C | `name-guild`, `name-guild-new`, `ev-leave` |
+| `GR-11` | A group with no visible main name is not shown | Hand-made. Group `g` learned at step 0. Its only main name is learned at step 1. Entity `a` has a membership of `g` learned at step 0. | Limit 0: `g` is not a node, and the membership is dropped. Limit 1: both are shown. | planned: PR C | hand-made |
 
 ## Levels and layout (LY)
 
@@ -171,31 +173,34 @@ of its own.
 | `LY-01` | Depth shows that many rings | Limit 0. Anchor `jia`. | Depth 1: `jia` 0, `yi` 1, `mask` 1, and nothing more. Depth 2 adds `bing` 2. With anchor `bing`, depth 1: `yi` 1, `ding` 1, and `jia` is left out. | planned: PR C | the chain `jia` to `ji` |
 | `LY-02` | Depth all, and entities with no path | Limit 0. Anchor `jia`. Depth all. | `ding` 3, `wu` 4, `ji` 5. `xin` has no tie and is left out. | planned: PR C | the chain `jia` to `ji` |
 | `LY-03` | A relation as the anchor | Limit 0. Anchor: the pair `jia`, `yi`. Depth 1. | `jia` 0, `yi` 0, `bing` 1, `mask` 1. | planned: PR C | `rel-jia-yi` |
-| `LY-04` | The anchor is not visible to the viewer | Limit 0. Anchor `geng`. | `computeLevels` gives an empty map. | planned: PR C | `geng` |
+| `LY-04` | The anchor is not visible to the viewer | Limit 0. Anchor `geng`. | `computeLevels` gives an empty result. In the app, `resolveAnchor` picks another anchor first (see `SL-03`). | planned: PR C | `geng` |
 | `LY-05` | An ended tie still counts for levels | Limit 1. `claim-ended` has ended. Anchor `jia`, depth all. | `ji` is level 5, through `wu`. | planned: PR C | `claim-ended` |
 | `LY-06` | The anchor is at the centre, and distance shows level | Limit all, anchor `jia`, depth all, no grouping. | `jia` is at `(0, 0)`. Every other node is on the ring of its level. 8 positions. No two nodes are closer than `MIN_NODE_GAP`. | planned: PR D | test universe |
 | `LY-07` | Same input, same map | Any pure function of the view (`selectVisible`, `computeLayout`, `buildElements`) is called twice with the same input. | The two results are deep equal. | planned: PR C | test universe |
 | `LY-08` | Direction shows group | Group by family. | The sectors of two frames do not overlap on any ring. A node keeps its angle when depth goes from 2 to 3 and no new frame appears. | planned: PR D | `house-a`, `house-b`, hand-made |
 | `LY-09` | Positions of a pair anchor and a group anchor | A pair anchor. A group anchor with 3 members. | The pair is at `(-45, 0)` and `(45, 0)`. The 3 members are at the same distance from the centre, at least `MIN_NODE_GAP` apart. | planned: PR D | hand-made |
 | `LY-10` | A crowded ring grows | 40 nodes on ring 1. | The radius of ring 1 is more than `RING_GAP`. Ring 2 is at least `RING_GAP` beyond ring 1. | planned: PR D | hand-made |
-| `LY-11` | An entity in two groups of the same kind | Hand-made. Entity `a` joined family `fam-2` first, then family `fam-1`. Group by family. | `a` is in the frame of `fam-2`. | planned: PR D | hand-made |
+| `LY-11` | An entity in two groups of the same kind, until step 3 | Hand-made. The reader learns the membership of `a` in family `fam-2` at step 0, and in family `fam-1` at step 1. Group by family. | `a` is in the frame of `fam-2`: the membership the reader learned first. When both are learned at step 0, `a` is in the frame of `fam-1`: the lower group id. | planned: PR D | hand-made |
 | `LY-12` | Nothing to lay out | `levels` is empty. | An empty layout. No error. | planned: PR D | hand-made |
 | `LY-13` | An entity the viewer may not see is never drawn | Limit 0, anchor `jia`, depth all. | No node for `geng` (not learned) and none for `xin` (no visible tie). Not even a faint one. | planned: PR E | `geng`, `xin` |
 | `LY-14` | Moving the playhead does not change a direction | Limit all. Group by temple. The playhead moves across `ev-move`. | `bing` keeps its direction. Sectors come from everything inside the reader's limit. A direction can change only with anchor, depth, group by, version or the reader's limit. | planned: step 3 | `ev-move` |
 | `LY-15` | The anchor has not appeared yet at the playhead | Limit all. Anchor `geng`. The playhead is at step 0, before `geng` is learned. | `geng` is drawn faint at the centre. This is the only case of a faint node. | planned: step 3 | `geng` |
+| `LY-16` | An entity in two groups of the same kind, from step 3 | An entity joined family A before family B in in-world order. The reader learned the membership of B first. Group by family. | The entity is in the frame of A: the group it joined first in in-world order. This replaces the rule of `LY-11`. | planned: step 3 | |
 
 ## Lines (LN)
 
 | ID | Case | Given | Expected | Status | Test data |
 |---|---|---|---|---|---|
 | `LN-01` | Single mode: one line per pair | Limit all, anchor `jia`, depth all. | One edge for `jia`–`yi`. It carries 5 claims and the class `two-way-differs`. 8 edges in all. | planned: PR E | `rel-jia-yi`, `addr-jia-yi`, `addr-yi-jia`, `thought-jia-yi-pos`, `thought-yi-jia-neg` |
-| `LN-02` | Multiple mode: one line per claim | The same. | 5 edges for `jia`–`yi`. 15 edges in all. | planned: PR E | the same |
+| `LN-02` | Multiple mode: one line per claim kind for a pair | The same. `jia`–`yi` has 1 relationship, 2 address claims and 2 thoughts. | 3 edges for `jia`–`yi`, not 5: relationship, address, thought. The address edge holds both address claims. 12 edges in all. | planned: PR E | the same |
 | `LN-03` | A membership and a fact are never lines | Either mode. | No edge has a membership claim. No edge has `fact-bing`. | planned: PR E | `fact-bing` |
-| `LN-04` | An ended claim stays on the map in grey | `claim-ended`, single mode. | Limit all: the `wu`–`ji` edge exists and has the class `ended`. Limit 0: it exists and does not have the class. | planned: PR E | `claim-ended` |
-| `LN-05` | Dashed means: only named entities know | Limit all. | Multiple mode: `rel-private` has the class `private`, and `rel-bing-ding` does not. Single mode: the `bing`–`ding` edge does not, because its main claim is `rel-bing-ding`. | planned: PR E | `rel-private`, `rel-bing-ding` |
-| `LN-06` | Filters by kind and by certainty | Multiple mode. | Kind `relationship`: every edge is a relationship. Certainty `author`: exactly one edge, `claim-late`. | planned: PR E | `claim-late` |
+| `LN-04` | An ended claim stays on the map in grey | `claim-ended` is the only claim of `wu`–`ji`. | Limit all: the `wu`–`ji` edge exists and has the class `ended`, in both modes. Limit 0: it exists and does not have the class. A line with several claims is grey only when every claim on it has ended. | planned: PR E | `claim-ended` |
+| `LN-05` | A line with one private claim and one that is not | Limit all. `bing`–`ding` has `rel-bing-ding` (not private) and `rel-private` (private), both relationships. | Multiple mode: the relationship edge of `bing`–`ding` is not dashed, because not every claim on it is private. Single mode: it is not dashed, because its main claim is `rel-bing-ding`. | planned: PR E | `rel-private`, `rel-bing-ding` |
+| `LN-06` | Filters by kind and by certainty | Multiple mode. Filters are applied to claims before lines are made. | Kind `relationship`: 7 edges, all relationships. Certainty `author`: exactly one edge, the relationship edge of `jia`–`ji`, holding only `claim-late`. | planned: PR E | `claim-late` |
 | `LN-07` | Depth cuts lines too | Limit all, anchor `jia`, depth 1. | No node for `bing`, and no edge that touches `bing`. | planned: PR E | `bing` |
 | `LN-08` | Colour is never the only sign | A person looks at the map with a red-green colour-blind filter. | Every line kind can still be told apart by style, badge or mark. | rule only | test universe |
+| `LN-09` | Arrows in multiple mode | Limit all. `belief-ding` goes `ding` -> `wu`. `claim-novel-only` goes `yi` -> `bing`. The two address claims of `jia`–`yi` go both ways. | The belief edge and the debt edge each have one arrow, in the direction of the claim. The address edge has no arrow and the class `two-way-differs`. A relationship edge with only mutual claims has no arrow. | planned: PR E | `belief-ding`, `claim-novel-only`, `addr-jia-yi`, `addr-yi-jia` |
+| `LN-10` | Clicking a line of one kind | Multiple mode. The reader clicks the address line of `jia`–`yi`. | The selection is the pair key plus the kind, `entity:jia\|entity:yi#address`. The line panel opens for the pair. The address claims are highlighted, and both are listed. An `s` value with an unknown kind is ignored. | planned: PR F | `addr-jia-yi`, `addr-yi-jia` |
 
 ## Panels (PN)
 
@@ -217,11 +222,13 @@ of its own.
 |---|---|---|---|---|---|
 | `SL-01` | Settings make a round trip through the address | Any settings, through `formatSettings` then `parseSettings`. | The same settings. An empty address gives the defaults. The defaults give an address with only `u`. | planned: PR F | |
 | `SL-02` | An unknown value in the address | `d=9`, `m=x`, `g=x`. | Each falls back to its default. No error. | planned: PR F | |
-| `SL-03` | The anchor of a link is not visible to the receiver | Limit 0. The link has anchor `geng`, or the pair `jia`, `geng`. | The map uses the default anchor, `jia`, and shows a short notice. The notice does not name `geng`. | planned: PR F | `geng` |
+| `SL-03` | The anchor of a link is not visible to the receiver | Limit 0. The link has anchor `geng`, or the pair `jia`, `geng`. | The map uses the default anchor, `jia`, and shows a short notice. The notice does not name `geng`. See `SL-08` and `SL-09` for a hidden default anchor. | planned: PR F | `geng` |
 | `SL-04` | The same address gives the same map | Copy the address into a new tab. | The same map. | rule only | test universe |
 | `SL-05` | A link never carries the sender's limit | The sender has limit all. The receiver has limit 1. | The receiver sees the map at limit 1. Until step 3 the address has `l` as a test tool. Step 3 removes it. | planned: step 3 | |
 | `SL-06` | The playhead of a link is past the receiver's limit | The link has the playhead at step 3. The receiver has limit 1. | The playhead moves to step 1. | planned: step 3 | |
 | `SL-07` | What a link stores | A link made after step 3. | It stores universe, anchor, depth, line mode, group by, version, time mode and playhead. | planned: step 3 | |
+| `SL-08` | The default anchor is hidden too | Hand-made. The default anchor is learned at step 1. Entities `b` and `c` are learned at step 0. Limit 0. | The map uses `b`, the first entity the reader may see in id order, and shows a short notice. | planned: PR F | hand-made |
+| `SL-09` | The reader may see no entity at all | Hand-made. Every entity is learned at step 1. Limit 0. | The map is empty and shows a notice. This is the only case of an empty map. | planned: PR F | hand-made |
 
 ## Data checks (DC)
 
@@ -235,12 +242,12 @@ of its own.
 | `DC-06` | The shape of a fact | A fact with no `to`. A fact with `to`. A relationship with no `to`. A fact whose `from` is a group. | The first parses. The next two do not. The last gives the problem `fact-shape`. | planned: PR B | hand-made |
 | `DC-07` | Two records share an id | Two records of any kind with the same id. | Problem `duplicate-id`. | planned: PR B | hand-made |
 | `DC-08` | A reference to something that does not exist | A claim that points to an entity id that is not in the draft. A `learnAt` with a step id that is not in that version. | Problems `unknown-ref` and `unknown-step`. | planned: PR B | hand-made |
-| `DC-09` | An entity with no main name | An entity whose names are all nicknames. | Problem `no-main-name`. | planned: PR B | hand-made |
+| `DC-09` | An entity or a group with no main name | An entity whose names are all nicknames. A group with no name record. | Problem `no-main-name` for each. | planned: PR B | hand-made |
 | `DC-10` | A claim from a node to itself | A claim with the same `from` and `to`. | Problem `self-claim`. | planned: PR B | hand-made |
 | `DC-11` | A loop of parents | Group A has parent B, and B has parent A. | Problem `group-cycle`. | planned: PR B | hand-made |
 | `DC-12` | A draft with a problem is not built | `buildSnapshot` gets a draft with a problem. | It throws. The message holds the problem code. | planned: PR B | hand-made |
 | `DC-13` | The shape of a snapshot | Any valid draft. | The snapshot parses with the `Snapshot` schema. It has no `stepTable` and no record-level `appliesTo`. Two builds with the same time are deep equal. | planned: PR B | hand-made |
-| `DC-14` | The test universe is valid | `data/test-universe/index.ts`. | It parses. `checkDraft` gives `[]`. The snapshot has 9 entities, 5 groups, 27 claims, 7 events and 1 order link. Every id named in this file exists. | planned: PR B | test universe |
+| `DC-14` | The test universe is valid | `data/test-universe/index.ts`. | It parses. `checkDraft` gives `[]`. The snapshot has 9 entities, 5 groups, 16 names, 27 claims, 7 events and 1 order link. Every id named in this file exists. | planned: PR B | test universe |
 | `DC-15` | A snapshot file that cannot be used | The file is missing (404). The file has the wrong shape. | Errors `Snapshot "x" was not found` and `Snapshot "x" has the wrong shape`. | planned: PR E | hand-made |
 
 ## Collection and admin (AD)

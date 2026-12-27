@@ -62,7 +62,7 @@ Pass these down in every subagent brief.
 | In-world time can differ per version (3.7) | In-world time per version is not in this plan. Each record has one value for all versions. | No sample data needs it yet. It is added when a second version has data that needs it. |
 | A shared link stores universe, anchor, depth, line mode, "group by", version, time mode and playhead (4.3) | The address stores universe, anchor, depth, line mode and "group by". It also stores the two filters and the selected item. Version, time mode and playhead are added with their controls. | The version selector and the playhead are not in this plan. |
 | A shared link never stores the reader's limit (4.3) | The address has `l`, a reader's limit. It is a test tool only. Step 3 removes it. | Until step 3 there is no other way to check spoiler hiding by hand. |
-| A panel shows the "known by" list, with the label "assumed" when the list is empty (3.6, 4.5) | Panels show only a "private" mark. The list and the "assumed" label are not in this plan. | The assumed rule needs "at that time", so it needs the time ordering. No step is set for it yet. |
+| A panel shows the "known by" list, with the label "assumed" when the list is empty (3.6, 4.5) | Panels show only a "private" mark. The list and the "assumed" label are not in this plan. They are built in step 3. | The assumed rule needs "at that time", so it needs the time ordering. |
 | Panels have a switch "at this moment" or "everything up to my limit" (4.5) | No switch. Panels list current items first and ended items folded below. | The switch needs the playhead (step 3). |
 
 The design document's build order (section 7) is updated in the same PR as this plan.
@@ -72,7 +72,9 @@ The design document's build order (section 7) is updated in the same PR as this 
 - The timeline control, the playhead, in-world ordering, the spoiler notice (step 3)
 - Names changing with the playhead (step 3). The map shows the latest name the viewer knows.
 - In-world time per version
-- The "known by" list in panels, and the assumed rule for an empty "known by"
+- The "known by" list in panels, with the "assumed" label for an empty "known by" (step 3)
+- Frames by in-world joining order (step 3). Until then a frame follows the membership the
+  reader learned first.
 - The 3D time-axis test (step 3b)
 - The profile page (step 4)
 - Folding crowded groups, small screens, the list view (step 8)
@@ -229,6 +231,7 @@ Model rules that come from the design. Every task in this PR follows them.
 | Time bounds are in-world | `happensFrom`, `happensUntil`, `usedFrom`, `usedUntil` and `since` are an event, a period or a fuzzy date. Never a step. A bound that is a period or a date can have its own `learnAt`. | 3.4 |
 | Certainty and sources | Every claim, event, name and order link has `certainty` and at least one source. There is no default value. Entities and groups have neither. A `knownBy` entry may leave both out. Then `buildSnapshot` copies them from its record. | 3.1 |
 | Japanese original | Every name and every label of a form of address must have `ja`. Other text may have it. | 2 |
+| Group names | A group has no plain `name` field. Its names are `Name` records with `owner` set to the group. So a group has names over time, and a group with no visible main name is not visible. | 3.1, 3.3 |
 
 ### Task 3: draft schema
 
@@ -351,6 +354,7 @@ Model rules that come from the design. Every task in this PR follows them.
     z.object({ type: z.literal('group'), id: Id }),
   ])
 
+  /** A name of an entity or of a group. */
   export const Name = z.object({
     id: Id,
     owner: NodeRef,
@@ -375,10 +379,10 @@ Model rules that come from the design. Every task in this PR follows them.
     'family', 'company', 'temple', 'duchy', 'noble-rank', 'retainers', 'faction', 'other',
   ])
 
+  /** A group has no name field. Its names are Name records, as for an entity. */
   export const Group = z.object({
     id: Id,
     kind: GroupKind,
-    name: Text,
     parentId: Id.optional(),
     learnAt: LearnAt,
     appliesTo: AppliesTo,
@@ -501,7 +505,7 @@ export function checkDraft(draft: DraftUniverse): DraftProblem[]
   | `DC-08` | `unknown-step` | A value of `learnAt`, of `truthLearnAt`, or of a time bound's `learnAt` is not a step id of that version. Or a `stepTable` value is not a step id of the reference version. |
   | `VR-10` | `no-reference-learn-at` | A `learnAt` has no value for the reference version, and the record applies to the reference version |
   | `VR-11` | `step-table-gap` | A version that is not the reference has a step with no `stepTable` entry, and at least one record needs it |
-  | `DC-09` | `no-main-name` | An entity has no name of kind `main` |
+  | `DC-09` | `no-main-name` | An entity or a group has no name of kind `main` |
   | `GR-07` | `membership-shape` | A claim of kind `membership` is not entity -> group |
   | `SM-07` | `same-person-shape` | A claim of kind `same-person` is not entity <-> entity, or is not `mutual` |
   | `DC-06` | `fact-shape` | The `from` of a claim of kind `fact` is not an entity |
@@ -609,7 +613,8 @@ A record learned at `p2v2` has no position in `comic` (`null`), because no `comi
 to `p2v2` or later.
 
 **Entities: 9.** Each has one name of kind `main`, with id `name-<entity id>`. Entity and
-name are learned at `p1v1`, except `geng`.
+name are learned at `p1v1`, except `geng`. With the 5 group names and the 2 new names
+below, the universe has 16 names.
 
 | Id | Main name | Note |
 |---|---|---|
@@ -623,15 +628,16 @@ name are learned at `p1v1`, except `geng`.
 | `xin` | 測試辛 | Tied to nobody until `same-xin-mask` |
 | `mask` | 面具人 | The same person as `xin`. An entity of its own, with a main name of its own. |
 
-**Groups: 5.** All learned at `p1v1`.
+**Groups: 5.** All learned at `p1v1`. Each has one name of kind `main`, with id
+`name-<group id>`, learned at `p1v1`. A group has no plain `name` field.
 
-| Id | Kind |
-|---|---|
-| `house-a` | family |
-| `house-b` | family |
-| `shop` | company |
-| `guild` | company |
-| `temple` | temple |
+| Id | Kind | Main name |
+|---|---|---|
+| `house-a` | family | 甲家 |
+| `house-b` | family | 乙家 |
+| `shop` | company | 測試商會 |
+| `guild` | company | 測試公會, then 新公會. See `name-guild-new` below. |
+| `temple` | temple | 測試神殿 |
 
 **Events: 7.** Learned at the same matching step in `comic`, except the two swap events.
 
@@ -695,6 +701,8 @@ Every record has certainty `canon`, except `claim-late` (`author`) and
 |---|---|
 | `name-yi` | 測試乙, kind `main`, learned at `p1v1`, `usedUntil` is event `ev-adoption` |
 | `name-yi-new` | 新乙, kind `main`, learned at `p2v1`, `usedFrom` is event `ev-adoption` |
+| `name-guild` | 測試公會, owner group `guild`, kind `main`, learned at `p1v1`, `usedUntil` is event `ev-leave` |
+| `name-guild-new` | 新公會, owner group `guild`, kind `main`, learned at `p1v2`, `usedFrom` is event `ev-leave` |
 
 **What the data gives.** These facts follow from the tables. Later tests use them.
 
@@ -713,7 +721,7 @@ Every record has certainty `canon`, except `claim-late` (`author`) and
   | Case ID | Case | Expected |
   |---|---|---|
   | `DC-14` | `DraftUniverse.parse` on the data, then `checkDraft` | parses, and `checkDraft` returns `[]` |
-  | `DC-14` | `buildSnapshot` | does not throw. The snapshot has 9 entities, 5 groups, 27 claims, 7 events, 1 order link. |
+  | `DC-14` | `buildSnapshot` | does not throw. The snapshot has 9 entities, 5 groups, 16 names, 27 claims, 7 events, 1 order link. |
   | `DC-14` | Every id in the tables above | exists in the snapshot |
   | `KN-04` | `fact-bing` in the snapshot | The `jia` entry has certainty `canon` and one source. The `ding` entry has certainty `implied`. |
 
@@ -829,7 +837,7 @@ export type VisibleName = { id: string; text: TextWithOriginal; kind: NameKind; 
 
 export type VisibleNode =
   | { type: 'entity'; id: string; name: Text; names: VisibleName[] }
-  | { type: 'group'; id: string; name: Text; kind: GroupKind; parentId?: string }
+  | { type: 'group'; id: string; name: Text; names: VisibleName[]; kind: GroupKind; parentId?: string }
 
 export type VisibleClaim = SnapshotClaim & {
   /** The claim has an end, and the viewer can see that end. */
@@ -860,8 +868,8 @@ Rules:
 1. **Learned.** A position passes when it is a number and (`viewer.limit === 'all'` or the
    number is `<= viewer.limit`). A record is visible when `learnAt[viewer.versionId]`
    passes.
-2. **Nodes.** Every entity is its own node. Nothing is merged. An entity with no visible
-   name of kind `main` is not visible. A group uses its own `name`.
+2. **Nodes.** Every entity is its own node. Nothing is merged. An entity or a group with
+   no visible name of kind `main` is not visible.
 3. **Dropped records.** A claim or event is dropped when any node it points to (`from`,
    `to`, a participant) is not visible.
 4. **Time bounds.** A bound that is an event is visible when that event is in the result.
@@ -872,7 +880,7 @@ Rules:
    at the limit.
 6. **Name.** A node's `name` is chosen from its visible names of kind `main`: first the
    ones that have not ended, then the highest `learnAt` for this version, then the one
-   that appears later in the snapshot. `names` holds every visible name of the entity.
+   that appears later in the snapshot. `names` holds every visible name of the entity or group.
 7. **Known by.** Every `knownBy` list in the result holds only the entries the viewer may
    see. An entry with no `since` is visible with its record. An entry whose `since` is an
    event is visible when that event is in the result. An entry whose `since` is a period
@@ -887,7 +895,8 @@ Rules:
 11. **Membership.** The `membership` map uses visible membership claims with
     `ended: false`. The group ids of one entity are in the order it joined them: by the
     claim's `learnAt` in the viewer's version, then by group id. This plan has no in-world
-    order yet, so "joined first" means "learned first".
+    order yet, so "joined first" means "learned first". Step 3 changes this to the in-world
+    order of joining (design 4.3).
 12. Results are sorted by id, so the output is the same on every run.
 
 - [ ] **Step 1.** Write failing tests with the test universe snapshot:
@@ -908,6 +917,7 @@ Rules:
   | `SP-07` | `novel`, limit 1, then limit 2 | `order-undated` is not in `orderLinks`, then it is. `ev-undated` is in `events` both times. |
   | `NM-01` | `novel`, limit 1, then limit 2 | `yi`'s name is 測試乙, then 新乙 |
   | `NM-01` | `novel`, limit 2 | `yi.names` has both names. `name-yi` has `ended: true`. |
+  | `GR-10` | `novel`, limit 0, then limit 1 | The name of group `guild` is 測試公會, then 新公會. At limit 1 `guild.names` has both names, and `name-guild` has `ended: true`. |
   | `TM-01` | `novel`, limit 0, then limit 1, then `'all'` | `claim-ended` has `ended: false`, then `true`, then `true` |
   | `TM-02` | `novel`, limit 1, then limit 2, then `'all'` | `bing`'s membership is `shop` only, then `temple` only, then `temple` only. At limit 1 `member-bing-shop` has `ended: false`. |
   | `VR-06` | `comic`, `'all'` | `claim-novel-only`, `claim-late` and `same-xin-mask` are not in `claims`. 24 claims. |
@@ -921,6 +931,7 @@ Rules:
   |---|---|---|
   | `SP-04` | Entities `a` (learned at 0) and `b` (learned at 1). A claim `a`–`b` learned at 0. | At limit 0 the claim is not in `claims` |
   | `NM-04` | Entity `a` learned at 0. Its only main name is learned at 1. | At limit 0 `a` is not in `nodes` |
+  | `GR-11` | Group `g` learned at 0. Its only main name is learned at 1. Entity `a` (learned at 0) has a membership of `g` learned at 0. | At limit 0 `g` is not in `nodes`, the membership is not in `claims`, and `membership` has no entry for `a`. At limit 1 all three are there. |
   | `NM-03` | Entity `a`. Main name X: learned at 0, no end. Main name Y: learned at 2, `usedUntil` is an event learned at 2. | At limit 2 the name is X. Y is in `names` with `ended: true`. |
   | `TM-03` | A claim learned at 0. `happensUntil` is a date whose own `learnAt` is 2. | `ended` is `false` at limit 1 and `true` at limit 2 |
   | `TM-04` | A claim learned at 0. `happensUntil` is a date whose `learnAt` is a copy of the claim's (0). | `ended` is `true` at limit 0 |
@@ -977,7 +988,7 @@ Rules:
   | `LY-03` | 0 | pair `jia`, `yi` | 1 | `jia` 0, `yi` 0, `bing` 1, `mask` 1 |
   | `GR-02` | `'all'` | group `temple` | 1 | `temple` 0, `bing` 0, `yi` 1, `ding` 1. `jia` is left out: `fact-bing` joins nobody. |
   | `GR-03` | 0 | group `shop` | 1 | `shop` 0, `yi` 0, `bing` 0, `jia` 1, `ding` 1. `bing` is still in `shop`, because the reader has not learned `ev-move`. `geng` is not visible. |
-  | `LY-04` | 0 | `geng` (not visible yet) | 1 | empty map |
+  | `LY-04` | 0 | `geng` (not visible yet) | 1 | An empty result. In the app, `resolveAnchor` (Task 15) picks another anchor before this happens. |
 
 - [ ] **Step 2.** Run. Expected: fail.
 - [ ] **Step 3.** Write the code.
@@ -1053,7 +1064,9 @@ Rules (design 4.3):
 
 1. **Frames.** For `groupBy` of kind K, an entity's frame is the group of kind K that it
    joined first. That is the first group of kind K in its `visible.membership` list, which
-   is already in that order. Entities with no group of kind K, and all entities when
+   is already in that order: until step 3, the membership the reader learned first (the
+   lower `learnAt`; on a tie the lower group id). Step 3 changes the order to in-world
+   joining order. Entities with no group of kind K, and all entities when
    `groupBy` is `'none'`, belong to the frame `""` (no frame is drawn for it).
 2. **Level 0.** One node: `(0, 0)`. A pair: `(-45, 0)` and `(45, 0)`, ordered by node key.
    A group anchor with n members: on a circle of radius `45 / sin(π / n)` for n ≥ 2, first
@@ -1094,7 +1107,8 @@ playhead. Then moving the playhead does not change a node's direction.
   | `LY-09` | Pair anchor | The two nodes are at `(-45, 0)` and `(45, 0)` |
   | `LY-09` | Group anchor with 3 members (hand-made) | The three are at the same distance from the centre, and at least `MIN_NODE_GAP` apart |
   | `LY-10` | 40 hand-made nodes on ring 1 | `rings.get(1) > RING_GAP`, and `rings.get(2) - rings.get(1) >= RING_GAP` |
-  | `LY-11` | Hand-made: entity `a` has `membership` `['fam-2', 'fam-1']` (it joined `fam-2` first). Both groups are of kind family. `groupBy: 'family'`. | `a` is in the frame of `fam-2` and not in the frame of `fam-1` |
+  | `LY-11` | Hand-made snapshot: entity `a` has a membership of family `fam-2` learned at step 0 and of family `fam-1` learned at step 1. `selectVisible` at limit 1, then `groupBy: 'family'`. | `membership` of `a` is `['fam-2', 'fam-1']`. `a` is in the frame of `fam-2` and not in the frame of `fam-1`. |
+  | `LY-11` | The same, but both memberships are learned at step 0 | `membership` of `a` is `['fam-1', 'fam-2']` (lower group id first). `a` is in the frame of `fam-1`. |
   | `LY-12` | Empty `levels` | Empty layout, no throw |
 
 - [ ] **Step 2.** Run, see it fail. **Step 3.** Write the code. **Step 4.** Run, see it pass.
@@ -1155,7 +1169,7 @@ export type GraphInput = {
   certainties: Certainty[]
   strength: Map<string, number>
   importance: Map<string, number>
-  selected?: string          // a node key, a pair key or a claim id
+  selected?: string          // a node key, a pair key, or a pair key plus "#" and a claim kind
 }
 
 export type GraphElement =
@@ -1174,22 +1188,38 @@ Rules:
 2. **Node data:** `id` (the node key), `label` (the `zh-TW` name), `ja`, `level`, `size`
    (30 + 6 × the square root of importance, at most 70). Classes: `entity` or `frame`, and
    `anchor` for level 0.
-3. **Single mode:** one edge per pair. `id` is the pair key. The edge takes its class from
-   the "main" claim of the pair: the first relationship that has not ended, else the first
-   relationship, else the first claim, in claim id order. Data: `label` (the main claim's
-   label), `width` (1.5 + strength, at most 8), `badges` (the other kinds on this pair, in
-   a fixed order, as a short text), `claimIds`. Class `arrow-to` or `arrow-from` only when
-   the main claim is one-way. Class `two-way-differs` when the pair has one-way claims in
-   both directions.
-4. **Multiple mode:** one edge per claim. `id` is the claim id. Class `arrow-to` when
-   one-way.
-5. **Classes on every edge:** `kind-<kind>`; for a relationship also
-   `rel-<relationshipType>`; `ended` when the claim (in single mode, every claim of the
-   pair) has ended; `private` when the claim (in single mode, the main claim) has
-   `private: true`; `tone-<tone>` when set; `selected` when it matches `input.selected`.
-6. An ended claim is still drawn. It only gets the class `ended`. A claim whose end the
-   viewer cannot see has `ended: false` in `Visible`, so it is drawn as current.
-7. Output order: frames, then entity nodes, then edges. Each sorted by id.
+3. **Lines hold claims.** Every edge holds one or more claims. Their ids are in
+   `claimIds`, sorted. The `kinds` and `certainties` filters are applied to claims first.
+   The claims that are left are then put on lines. The **main claim** of a set of claims
+   is: the first relationship that has not ended, else the first relationship, else the
+   first claim, in claim id order.
+4. **Single mode:** one edge per pair. `id` is the pair key. Its set is every claim of the
+   pair. Data: `label` (the main claim's label), `width` (1.5 + strength, at most 8),
+   `badges` (the other kinds on this pair, in a fixed order, as a short text), `claimIds`.
+   An arrow class only when the main claim is one-way. Class `two-way-differs` when the
+   pair has one-way claims in both directions. Class `private` when the main claim has
+   `private: true`.
+5. **Multiple mode:** one edge per pair and claim kind. It is not one edge per claim. `id`
+   is the pair key, then `#`, then the kind, for example `entity:jia|entity:yi#address`.
+   Its set is every claim of that kind on the pair. Data: `kind`, `label` (the label of
+   the set's main claim), `count` (the number of claims in the set), `width` (as in single
+   mode), `claimIds`. An arrow class when every claim in the set is one-way and all go the
+   same way. Class `two-way-differs` when the set has one-way claims in both directions.
+   No arrow class in any other case. Class `private` only when every claim in the set has
+   `private: true`.
+6. **Arrow classes.** `arrow-to` means: from the first node of the pair key to the second.
+   `arrow-from` means the other way.
+7. **Classes on every edge:** `kind-<kind>` of the main claim; for a relationship also
+   `rel-<relationshipType>` of the main claim; `ended` only when every claim in the set
+   has `ended: true`; `tone-<tone>` in single mode from the main claim, and in multiple
+   mode only when every claim in the set has that tone.
+8. **Selected.** `input.selected` is a node key, a pair key, or a pair key plus `#` and a
+   kind. In single mode an edge has class `selected` when its pair key is the pair key
+   part of `selected`. In multiple mode an edge has it when its `id` equals `selected`,
+   or when `selected` is the bare pair key of its pair.
+9. An ended claim is still drawn. A claim whose end the viewer cannot see has
+   `ended: false` in `Visible`, so it counts as current.
+10. Output order: frames, then entity nodes, then edges. Each sorted by id.
 
 `style.ts` maps classes to looks (design 4.2 and the research in section 4.2):
 
@@ -1218,16 +1248,20 @@ task use any clear placeholder colours, as named constants at the top of `style.
   |---|---|---|
   | `LN-01` | Single mode | Exactly one edge between `jia` and `yi`. Its `claimIds` has `rel-jia-yi`, both address claims and both thought claims. It has class `two-way-differs`. |
   | `LN-01` | Single mode | 8 edges in all: `jia`–`yi`, `yi`–`bing`, `bing`–`ding`, `ding`–`wu`, `wu`–`ji`, `jia`–`ji`, `mask`–`jia`, `xin`–`mask` |
-  | `LN-02` | Multiple mode | 5 edges between `jia` and `yi`, one per claim. 15 edges in all. |
-  | `LN-03` | Either mode | No edge has a membership claim id. No edge has `fact-bing`, as `id` or in `claimIds`. |
+  | `LN-02` | Multiple mode | 3 edges between `jia` and `yi`, one per kind: `entity:jia\|entity:yi#relationship`, `...#address` and `...#thought`. Not 5. The address edge has both address claims in `claimIds`, and `count` 2. |
+  | `LN-02` | Multiple mode | 12 edges in all: `jia`–`yi` 3, `yi`–`bing` 2 (relationship, debt), `bing`–`ding` 1, `ding`–`wu` 2 (relationship, belief), `wu`–`ji` 1, `jia`–`ji` 1, `mask`–`jia` 1, `xin`–`mask` 1 |
+  | `LN-09` | Multiple mode | The address edge and the thought edge of `jia`–`yi` have class `two-way-differs` and no arrow class |
+  | `LN-09` | Multiple mode | The belief edge of `ding`–`wu` has class `arrow-to` (`ding` -> `wu`). The debt edge of `yi`–`bing` has class `arrow-from` (`yi` -> `bing`, and `bing` is first in the pair key). A relationship edge with only mutual claims has no arrow class. |
+  | `LN-03` | Either mode | No edge has a membership claim id or `fact-bing` in `claimIds`. No edge has class `kind-membership` or `kind-fact`. |
   | `LN-04` | Single mode | The `wu`–`ji` edge exists and has class `ended` |
   | `LN-04` | Single mode, limit 0 | The `wu`–`ji` edge exists and does not have class `ended` |
-  | `LN-05` | Multiple mode | The edge `rel-private` has class `private`. The edge `rel-bing-ding` does not. |
+  | `LN-04` | Multiple mode | The relationship edge of `wu`–`ji` has class `ended`. The relationship edge of `bing`–`ding` does not. |
+  | `LN-05` | Multiple mode | The relationship edge of `bing`–`ding` holds `rel-bing-ding` and `rel-private`. It does not have class `private`, because only one of the two is private. |
   | `LN-05` | Single mode | The `bing`–`ding` edge does not have class `private`. Its main claim is `rel-bing-ding`. |
-  | `SM-06` | Either mode | An edge joins `xin` and `mask`. It has the classes `kind-same-person` and `private`. |
+  | `SM-06` | Either mode | One edge joins `xin` and `mask`. It has the classes `kind-same-person` and `private`: its only claim is private. In multiple mode its id is `entity:mask\|entity:xin#same-person`. |
   | `LY-13` | Single mode, limit 0 | No node for `geng` and no node for `xin`. No edge has class `kind-same-person`. |
-  | `LN-06` | `kinds: ['relationship']`, multiple mode | Every edge has class `kind-relationship` |
-  | `LN-06` | `certainties: ['author']`, multiple mode | Exactly one edge: `claim-late` |
+  | `LN-06` | `kinds: ['relationship']`, multiple mode | 7 edges. Every edge has class `kind-relationship`. |
+  | `LN-06` | `certainties: ['author']`, multiple mode | Exactly one edge: the relationship edge of `jia`–`ji`, with `claimIds` `['claim-late']` |
   | `LN-07` | Depth 1 | No node for `bing`, and no edge that touches `bing` |
   | `GR-08` | `groupBy: 'family'` | A `frame` node exists for `house-a` and for `house-b` |
   | `GR-08` | `groupBy: 'company'` | `frame` nodes exist for `shop` and `guild`. `claim-group-group` gives an edge between the two frame nodes. |
@@ -1307,7 +1341,7 @@ export type Settings = {
   groupBy: GroupBy            // g
   kinds: ClaimKind[]          // k    joined with ","
   certainties: Certainty[]    // c    joined with ","
-  selected: string | null     // s
+  selected: string | null     // s    a node key, a pair key, or a pair key plus "#" and a claim kind
   /**
    * A test tool only, for checking spoiler hiding by hand. Step 3 removes it from the
    * address, because a shared link must never carry the sender's limit (design 4.3).
@@ -1318,10 +1352,13 @@ export const DEFAULTS: Omit<Settings, 'universeId'>   // anchor null, depth 2, s
 export function parseSettings(search: string): Settings
 export function formatSettings(s: Settings): string   // leaves out values equal to the default
 
-/** The anchor to draw. `replaced` is true when the wanted anchor is not visible to the viewer. */
+/**
+ * The anchor to draw. `replaced` is true when the wanted anchor is not visible to the viewer.
+ * `anchor` is null only when the viewer may see no entity at all.
+ */
 export function resolveAnchor(
   visible: Visible, wanted: Anchor | null, defaultAnchor: string,
-): { anchor: Anchor; replaced: boolean }
+): { anchor: Anchor | null; replaced: boolean }
 ```
 
 `anchor: null` means "use the universe's `defaultAnchor`".
@@ -1329,11 +1366,23 @@ export function resolveAnchor(
 The address does not hold the version, the time mode or the playhead yet. They are added
 with their controls (see "What this plan changes from the design").
 
-`resolveAnchor` follows design 4.3. When the wanted anchor is not a visible node (for a
-pair: when one of the two is not), it gives the universe's default anchor and
-`replaced: true`. The app then shows a short notice, `strings.anchorReplaced`. The notice
-does not name the hidden anchor. When the default anchor is not visible either,
-`computeLevels` gives an empty map and the app shows `strings.nothingToShow`.
+`resolveAnchor` follows design 4.3. It tries these in order and takes the first that works:
+
+| Order | Anchor | `replaced` |
+|---|---|---|
+| 1 | The wanted anchor, when it is a visible node. For a pair: when both nodes are visible. | `false` |
+| 2 | The universe's default anchor, when it is visible | `true`, or `false` when the wanted anchor was `null` |
+| 3 | The first visible entity, in id order | `true` |
+| 4 | `null`, when no entity is visible | `true` |
+
+When `replaced` is true the app shows a short notice, `strings.anchorReplaced`. The notice
+does not name the hidden anchor. When `anchor` is `null` the map is empty and the app
+shows `strings.nothingToShow`. This is the only case where the app shows an empty map.
+
+`s` in the address: `parseSettings` keeps `s` only when it is a node key, a pair key, or
+a pair key plus `#` and a claim kind, for example `entity:jia|entity:yi#address`. Any
+other value gives `null`. `formatSettings` writes it with `URLSearchParams`, which encodes
+`#` and `|`.
 
 `useSettings()` returns `[settings, update]`. `update(patch)` writes the address with
 `history.replaceState`, and with `pushState` when the anchor changes, so that the browser's
@@ -1350,10 +1399,15 @@ back button goes to the last anchor. It listens to `popstate`.
   | `SL-03` | Test universe, `novel`, limit 0, wanted anchor `entity:geng` | `resolveAnchor` gives anchor `jia` and `replaced: true` |
   | `SL-03` | The same, wanted pair `entity:jia~entity:geng` | Anchor `jia` and `replaced: true` |
   | `SL-03` | The same, wanted anchor `null` or `entity:bing` | The default anchor or `bing`, and `replaced: false` |
+  | `SL-08` | Hand-made snapshot: the default anchor `z` is learned at step 1. Entities `c` and `b` are learned at step 0. Limit 0, wanted anchor `null`. | Anchor `b` (the first visible entity in id order) and `replaced: true` |
+  | `SL-09` | Hand-made snapshot: every entity is learned at step 1. Limit 0. | `anchor: null` and `replaced: true` |
+  | `LN-10` | `s=entity:jia\|entity:yi#address`, through `parseSettings` then `formatSettings` then `parseSettings` | `selected` is `entity:jia\|entity:yi#address` each time |
+  | `LN-10` | `s=entity:jia\|entity:yi#nokind`, and `s=claim-late` | `selected` is `null` |
 
 - [ ] **Step 2.** Run, see it fail. **Step 3.** Write the code. **Step 4.** Run, see it pass.
 - [ ] **Step 5.** Use `useSettings` and `resolveAnchor` in `App.tsx` in place of the fixed
-  settings. Show the notice when `replaced` is true.
+  settings. Show the notice when `replaced` is true. Show `strings.nothingToShow` and no
+  graph when `anchor` is `null`.
 - [ ] **Step 6.** Commit: `feat(state): keep the map settings in the address`.
 
 ### Task 16: top bar and visual direction
@@ -1385,12 +1439,13 @@ back button goes to the last anchor. It listens to `popstate`.
   | `NM-05` | `'all'` | 測試乙 | Lists `yi`. An ended name is still a name the reader may see. |
   | `NM-05` | 1 | 新乙 | Lists nothing. The reader has not learned this name. |
   | `NM-05` | `'all'` | 面具人 | Lists `mask` and does not list `xin`. Names are not combined. |
+  | `NM-05` | `'all'` | 測試公會 | Lists group `guild`. A group is found by any of its visible names too. |
+  | `NM-05` | 0 | 新公會 | Lists nothing |
 
 - [ ] **Step 4.** Write `TopBar`: universe name, depth (1, 2, 3, all), line mode switch,
   group-by select, claim kind filter, certainty filter, and a search box. The search box
-  lists visible entities that have any visible name (the `names` list) whose `zh-TW` or
-  `ja` text contains the typed text, and visible groups whose name does. Choosing one
-  sets it as `selected`.
+  lists visible entities and visible groups that have any visible name (the `names` list)
+  whose `zh-TW` or `ja` text contains the typed text. Choosing one sets it as `selected`.
 - [ ] **Step 5.** Run tests, see them pass. Check by eye with `pnpm dev`.
 - [ ] **Step 6.** Commit: `feat(ui): add the top bar and the visual direction`.
 
@@ -1405,7 +1460,8 @@ back button goes to the last anchor. It listens to `popstate`.
 |---|---|
 | a node key of an entity | `NodePanel` |
 | a node key of a group | `GroupPanel` |
-| a pair key or a claim id | `LinePanel` for that pair |
+| a pair key | `LinePanel` for that pair |
+| a pair key plus `#` and a claim kind | `LinePanel` for that pair. The block of that kind is highlighted (class `highlighted`) and scrolled into view. It lists all claims of that kind for the pair. |
 | `null` | no panel |
 
 Every panel has a close button and a **"設為中心"** (make this the anchor) button. For a
@@ -1419,7 +1475,7 @@ unknown), and each source as its title plus `where`, as a link when the source h
 |---|---|
 | `NodePanel` | Name in TW Mandarin and Japanese. Other visible names of this entity (the `names` list without the current one). Groups. A **facts** block with the entity's claims of kind `fact`. Then claims grouped by the other node, each group a button that selects that pair. |
 | `LinePanel` | Both names. Then two columns or two blocks: **A toward B** and **B toward A**, with mutual claims in a shared block above. Inside each block, claims are grouped by kind in this order: relationship, same-person, address, thought, belief, debt, other. Then the events both take part in, in snapshot order. |
-| `GroupPanel` | Name and kind. Members (from `membership`), each a button that selects the member. Claims of the group. Events of the group. |
+| `GroupPanel` | Name and kind. Other visible names of the group. Members (from `membership`), each a button that selects the member. Claims of the group. Events of the group. |
 
 Rules for all panels:
 
@@ -1429,7 +1485,8 @@ Rules for all panels:
   memberships.
 - Two entities linked by `same-person` stay two panels. The names of one are never shown
   as names of the other.
-- The "known by" list and the "assumed" label are not in this plan.
+- The "known by" list and the "assumed" label are not in this plan. They are built in
+  step 3.
 
 - [ ] **Step 1.** Write failing tests with the test universe (`novel`, `'all'`):
 
@@ -1450,6 +1507,8 @@ Rules for all panels:
   | `PN-05` | Line, `ding`–`wu` | limit 1, then limit 2 | `belief-ding` shows truth "unknown", then "false" |
   | `GR-01` | Group, `temple` | | Lists `bing`. Does not list `yi` or `geng`, who are members of `shop`. |
   | `GR-01` | Group, `shop` | limit 1 | Lists `bing`, `yi` and `geng`. The reader has not learned `ev-move`. |
+  | `LN-10` | Line, `jia`–`yi` | `selected` is `entity:jia\|entity:yi#address` | The address blocks have class `highlighted` and hold `addr-jia-yi` and `addr-yi-jia`. No other block is highlighted. All other claims of the pair are still listed. |
+  | `GR-10` | Group, `guild` | limit 1 | Shows 新公會 as the name, and 測試公會 under other names in the ended block |
   | `PN-06` | Any | click "設為中心" | `update` is called with the right anchor. For a line it is the pair. |
 
 - [ ] **Step 2.** Run, see them fail. **Step 3.** Write the components. **Step 4.** Run,
@@ -1477,8 +1536,8 @@ Rules for all panels:
   | `PN-07` | Press the browser's back button | `jia` is the anchor again |
   | | Group by family | Frames appear. Members sit together. |
   | | Tap a frame | The group panel opens |
-  | | Switch to multiple lines | Several curved lines between `jia` and `yi` |
-  | | Tap the `jia`–`yi` line | The line panel opens with both directions |
+  | | Switch to multiple lines | 3 curved lines between `jia` and `yi`: relationship, address, thought. Not 5. |
+  | | Tap the address line of `jia`–`yi` | The line panel opens for the pair with both directions. The address claims are highlighted. |
   | | Tap `bing` | The node panel shows the fact about `bing`, with a "private" mark |
   | | Set depth to all. Look at the `wu`–`ji` line. | It is grey |
   | `SP-10` | Keep depth all. Add `&l=0` to the address. | The `wu`–`ji` line is not grey. The `jia`–`ji` line is gone, and `ji` is on ring 5. `xin` is gone, and there is no `same-person` line. `mask` is still on ring 1. The panel of `bing` has no fact. |

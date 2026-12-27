@@ -43,8 +43,8 @@ the author and the naming style with them. It does not share code, tech or visua
 |---|---|
 | **Universe** | One story world and everything told in it, in every version (web novel, light novel, manga, anime). Shown as 作品 in the interface. It holds its versions (see 3.7) and the in-world calendar. For real-world gossip later, a universe is one area of the real world. |
 | **Entity** | A character, and later a real person. Has one permanent ID. Short description, image. An entity is always one node. When two entities are the same person, a `same-person` claim links them. See 3.6. |
-| **Name** | A name of an entity. See 3.3. |
-| **Group** | Something entities belong to. Has a kind (family, company, temple, duchy, noble rank, retainer group and so on) and an optional parent group. |
+| **Name** | A name of an entity or a group. See 3.3. |
+| **Group** | Something entities belong to. Has a kind (family, company, temple, duchy, noble rank, retainer group and so on) and an optional parent group. It has no plain name field. Its names are Name records, so a group has names over time as an entity does. |
 | **Claim** | One line or one fact. See 3.2. |
 | **Event** | Something that happened. Lists the entities involved and each one's role. Has in-world time. See 3.4. |
 | **Period** | A named span of in-world time. Can sit inside another period. |
@@ -106,6 +106,9 @@ An entity has one permanent identity and many names. A name change that the stor
 openly stays one entity with names over time. For example 梅茵 becomes 羅潔梅茵. Section 3.6
 says when two entities are used.
 
+A group has names over time in the same way. Every rule in this section holds for a group
+and its frame as it does for an entity and its node.
+
 | Field | Meaning |
 |---|---|
 | Text | TW Mandarin and the Japanese original. Both are stored for every name. |
@@ -117,11 +120,12 @@ says when two entities are used.
 
 Rules:
 
-- A node label shows the main name that is valid at the playhead and inside the reader's
-  limit. Section 3.4 says when a name is valid.
+- A node label or a frame label shows the main name that is valid at the playhead and
+  inside the reader's limit. Section 3.4 says when a name is valid.
+- An entity or a group with no visible main name is not shown.
 - A name counts as ended for a viewer only when that viewer can see its end. Until then it
   is shown as current.
-- Search finds an entity by any name the reader may see.
+- Search finds an entity or a group by any name the reader may see.
 - Page addresses use the permanent ID, never a name. In a real universe the ID has no
   meaning (see 3.1). A shared link must not leak a later name.
 
@@ -363,12 +367,21 @@ Certainty and "known by" already exist. The model does not need a redesign.
   character. Default depth: 2.
 - **Line mode:** a switch. *Single* draws one line per pair, coloured by the main
   relationship sub-type, with badges for other kinds. *Multiple* draws one curved line per
-  claim kind.
-- **Arrows** appear when the two directions differ.
+  claim kind for a pair, not one per claim. Clicking a line of a kind opens the line panel
+  for the pair and shows all claims of that kind.
+- **Main claim:** the claim that gives a line its colour and label. It is the first
+  relationship that has not ended, else the first relationship, else the first claim. In
+  multiple mode the same rule is used inside one kind.
+- **Arrows:** in single mode a line has an arrow when its main claim is one-way. In
+  multiple mode a line has an arrow when every claim on it is one-way and all go the same
+  way. In both modes, when a line has one-way claims in both directions, it is marked as
+  "two ways, different".
 - **Line style:** dashed means that the claim's "known by" lists only named entities (no
   group, and not `common`). Every other line is solid. Grey means ended. An ended claim
   stays on the map as a grey line after its end. A `same-person` line has a style of its
-  own.
+  own. A line that holds several claims is grey only when every claim on it has ended. In
+  multiple mode it is dashed only when every claim on it is dashed. In single mode it is
+  dashed when its main claim is.
 - **Group frames:** the "group by" selector picks which kind of group draws the frames,
   because an entity belongs to several groups at once.
 - **Group lines:** claims between groups are drawn between frames.
@@ -382,7 +395,7 @@ Certainty and "known by" already exist. The model does not need a redesign.
 | Direction shows group | Each group has a sector. Members stay together. |
 | Direction does not follow the playhead | Sectors are computed from everything inside the reader's limit, not from one moment. So moving the playhead does not change a node's direction. |
 | What can change a direction | A change of one of these: anchor, depth, "group by", version, the reader's limit. |
-| An entity in two groups of the same kind | It uses the group it joined first. |
+| An entity in two groups of the same kind | It uses one group for its frame. Until step 3: the group whose membership the reader learned first (the lower "reader learns at"; on a tie the lower group id). From step 3: the group it joined first in in-world order. |
 | Distance can change over time | An entity moves inward or outward when its level changes. |
 | Changing the anchor | The map rearranges with an animation. |
 
@@ -405,6 +418,8 @@ Shared links:
 | A link stores | Universe, anchor, depth, line mode, "group by", version, time mode and playhead. |
 | A link never stores | The sender's reader limit. The receiver's own limit applies. |
 | The anchor is not visible to the receiver | The map uses the universe's default anchor and shows a short notice. |
+| The default anchor is not visible either | The map uses the first entity the reader may see, in id order, and shows a short notice. |
+| The reader may see no entity at all | The map is empty and shows a notice. This is the only case of an empty map. |
 | The playhead is past the receiver's limit | The playhead moves to the limit. |
 
 ### 4.4 Timeline control
@@ -426,10 +441,11 @@ The spoiler filter uses "reader learns at" in both modes.
   counts as ended only when the viewer can see its end (see 3.4).
 - The node panel has a block for claims of kind `fact`. A fact is not a line, so this
   block and the profile page are where it is shown.
-- A claim with an empty "known by" shows the assumed knowers with the label "assumed"
-  (see 3.6).
+- A panel shows the "known by" list of a claim. A claim with an empty "known by" shows
+  the assumed knowers with the label "assumed" (see 3.6). This list is built in step 3.
 - The line panel lists all claims for the pair, split by direction and grouped by kind,
-  each with certainty and source. Related events follow, in order.
+  each with certainty and source. Related events follow, in order. When it is opened from
+  a line of one kind in multiple mode, that kind is highlighted and scrolled into view.
 - The group panel lists members, the group's claims and its events.
 - The profile page shows names over time, groups over time, facts, a small graph of the
   entity's links, a table of forms of address in both directions, and events in order. It
@@ -583,7 +599,7 @@ Rejection reasons are saved and given to agents in later runs.
 |---|---|---|
 | 1. Model and sample data | The model as types and validation, the snapshot builder, a made-up test universe that covers every hard case, and a small 小書痴的下剋上 sample of about 10 characters | The model is proven on the hard cases: a name change, a fact that one character learns later, a false belief whose truth the reader learns later, two entities with a `same-person` link, a group change, an undated event, an event whose order differs between two versions, a relationship whose end the reader learns later |
 | 2. Map, read-only | Graph, frames, anchor and depth, line modes, panels | The sample data can be explored |
-| 3. Time | Both timelines, reader's limit, playhead, spoiler notice, names over time | The map changes over the story |
+| 3. Time | Both timelines, reader's limit, playhead, spoiler notice, names over time, the "known by" list in panels with the "assumed" label, frames by in-world joining order | The map changes over the story |
 | 3b. Time-axis test | A small 3D test with the sample data | The owner decides whether to continue it |
 | 4. Profile page | Full page with small graph and forms of address table | One character can be read in depth |
 | 5. Admin | Database tables and access rules, login, queue, edit, approve, reject, conflicts | Records can be managed by hand |
