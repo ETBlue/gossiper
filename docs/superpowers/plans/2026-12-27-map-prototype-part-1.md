@@ -1182,7 +1182,7 @@ playhead. Then moving the playhead does not change a node's direction.
 
 ### Task 12: Cytoscape test
 
-The design says Cytoscape.js must be confirmed by a small test. This task answers four
+The design says Cytoscape.js must be confirmed by a small test. This task answers five
 questions before real code is written.
 
 **Files:** create `spike/cytoscape.html` and `spike/README.md`. Nothing in `src/`.
@@ -1198,6 +1198,7 @@ questions before real code is written.
   | 2 | Can an edge join two compound nodes? | A labelled line is drawn between two frames |
   | 3 | Can four edges between the same two nodes be told apart, each with its own colour, arrow and label? | All four labels can be read at 100% zoom |
   | 4 | Do node positions animate when they change? | Nodes move to new positions in about 400 ms, with no jump |
+  | 5 | Can one edge show 3 colour parts with hard edges, using `line-fill: linear-gradient` with `line-gradient-stop-colors` and `line-gradient-stop-positions`? Try a straight edge and a curved edge. Try each one also with a dashed line style and with an arrow. | On both edges the 3 colours have hard edges (no blend), the dashes show, and the arrow shows. The first colour is at the source end. |
 
 - [ ] **Step 3.** Decide and write the decision in `spike/README.md`:
   - Questions 2, 3, 4 pass and 1 passes: use compound nodes for frames.
@@ -1207,6 +1208,10 @@ questions before real code is written.
     invisible nodes placed at the frame centres.
   - Question 2, 3 or 4 fails: **stop**. Report to the owner. Do not choose another library
     without the owner.
+  - Question 5 fails, the others pass: go on, with a fallback for single mode. A single
+    line then has one colour, the `colorKey` of the part of its main claim, and badges
+    for the other kinds. `buildElements` still gives `parts`. Only `GraphCanvas` and
+    `style.ts` change. Tell the owner in the report, because this changes design 4.2.
 - [ ] **Step 4.** Commit: `chore: test Cytoscape for frames, group lines and parallel edges`.
   Report the decision before Task 13.
 
@@ -1253,50 +1258,72 @@ Rules:
    `anchor` for level 0.
 3. **Lines hold claims.** Every edge holds one or more claims. Their ids are in
    `claimIds`, sorted. The `kinds` and `certainties` filters are applied to claims first.
-   The claims that are left are then put on lines. The **main claim** of a set of claims
-   is: the first relationship that has not ended, else the first relationship, else the
-   first claim, in claim id order.
-4. **Single mode:** one edge per pair. `id` is the pair key. Its set is every claim of the
-   pair. Data: `label` (the main claim's label), `width` (1.5 + strength, at most 8),
-   `badges` (the other kinds on this pair, in a fixed order, as a short text), `claimIds`.
-   An arrow class only when the main claim is one-way. Class `two-way-differs` when the
-   pair has one-way claims in both directions. Class `private` when the main claim has
-   `private: true`.
-5. **Multiple mode:** one edge per pair and claim kind. It is not one edge per claim. `id`
+   The claims that are left are then put on lines. Every edge has `source` (the first
+   node of the pair key) and `target` (the second).
+4. **Kind order.** One fixed order, exported as `KIND_ORDER`: `same-person`,
+   `relationship`, `membership`, `debt`, `address`, `thought`, `belief`, `fact`, `other`.
+   A membership and a fact are never on a line (rule 1). They stay in the list so that
+   lines and panels use one order.
+5. **Main claim.** The main claim of a set of claims gives the label and the arrow. It
+   does not set the colours. Export `sortClaims(claims)`. It sorts by these keys in
+   order, and the main claim is the first:
+   1. `ended: false` before `ended: true`
+   2. kind, in `KIND_ORDER`
+   3. for relationships, `relationshipType` in the order `family`, `romance`,
+      `employment`, `loyalty`, `mentor`, `friendship`, `rivalry`, `other`
+   4. the latest in-world start first, and a claim with no `happensFrom` last. This plan
+      has no in-world order yet. So until step 3 this key is not used, and the sort goes
+      from key 3 to key 5.
+   5. claim id, ascending
+6. **Parts.** Every edge has `parts`, a list of `{ kind, colorKey, ended }`. There is one
+   part per claim kind in the edge's set, in `KIND_ORDER`, counted from `source`.
+   `colorKey` is `kind-<kind>`. For the kind `relationship` it is
+   `rel-<relationshipType>` of the top relationship in the set, by `sortClaims`. A part
+   has `ended: true` only when every claim of that kind in the set has `ended: true`.
+   Then it is drawn grey.
+7. **Single mode:** one edge per pair. `id` is the pair key. Its set is every claim of the
+   pair. So it has one part per kind on the pair. Data: `parts`, `mainClaimId`, `label`
+   (the main claim's label), `width` (1.5 + strength, at most 8), `claimIds`. There are
+   no badges. An arrow class only when the main claim is one-way. Class `two-way-differs`
+   when the pair has one-way claims in both directions.
+8. **Multiple mode:** one edge per pair and claim kind. It is not one edge per claim. `id`
    is the pair key, then `#`, then the kind, for example `entity:jia|entity:yi#address`.
-   Its set is every claim of that kind on the pair. Data: `kind`, `label` (the label of
-   the set's main claim), `count` (the number of claims in the set), `width` (as in single
-   mode), `claimIds`. An arrow class when every claim in the set is one-way and all go the
-   same way. Class `two-way-differs` when the set has one-way claims in both directions.
-   No arrow class in any other case. Class `private` only when every claim in the set has
-   `private: true`.
-6. **Arrow classes.** `arrow-to` means: from the first node of the pair key to the second.
-   `arrow-from` means the other way.
-7. **Classes on every edge:** `kind-<kind>` of the main claim; for a relationship also
-   `rel-<relationshipType>` of the main claim; `ended` only when every claim in the set
-   has `ended: true`; `tone-<tone>` in single mode from the main claim, and in multiple
-   mode only when every claim in the set has that tone.
-8. **Selected.** `input.selected` is a node key, a pair key, or a pair key plus `#` and a
-   kind. In single mode an edge has class `selected` when its pair key is the pair key
-   part of `selected`. In multiple mode an edge has it when its `id` equals `selected`,
-   or when `selected` is the bare pair key of its pair.
-9. An ended claim is still drawn. A claim whose end the viewer cannot see has
+   Its set is every claim of that kind on the pair. So it has exactly one part. Data:
+   `kind`, `parts`, `mainClaimId`, `label` (the label of the set's main claim), `count`
+   (the number of claims in the set), `width` (as in single mode), `claimIds`. An arrow
+   class when every claim in the set is one-way and all go the same way. Class
+   `two-way-differs` when the set has one-way claims in both directions. No arrow class
+   in any other case. Also the classes `kind-<kind>`, and for a relationship
+   `rel-<relationshipType>` of the main claim.
+9. **Arrow classes.** `arrow-to` means: from `source` to `target`. `arrow-from` means the
+   other way.
+10. **Classes in both modes, by one rule:** `private` (the whole line is dashed) only
+    when every claim in the set has `private: true`. `ended` (the whole line is grey)
+    only when every claim in the set has `ended: true`. `tone-<tone>` in single mode from
+    the main claim, and in multiple mode only when every claim in the set has that tone.
+11. **Selected.** `input.selected` is a node key, a pair key, or a pair key plus `#` and a
+    kind. In single mode an edge has class `selected` when its pair key is the pair key
+    part of `selected`. In multiple mode an edge has it when its `id` equals `selected`,
+    or when `selected` is the bare pair key of its pair.
+12. An ended claim is still drawn. A claim whose end the viewer cannot see has
    `ended: false` in `Visible`, so it counts as current.
-10. Output order: frames, then entity nodes, then edges. Each sorted by id.
+13. Output order: frames, then entity nodes, then edges. Each sorted by id.
 
-`style.ts` maps classes to looks (design 4.2):
+`style.ts` maps colour keys and classes to looks (design 4.2). `GraphCanvas` (Task 14)
+draws the parts of an edge with these colours.
 
-| Class | Look |
+| Colour key or class | Look |
 |---|---|
-| `rel-romance` | red line |
-| `rel-family` | green line |
-| `rel-friendship`, `rel-loyalty`, `rel-mentor`, `rel-employment` | blue line, each a different shade |
-| `rel-rivalry` | black line |
-| `kind-address`, `kind-thought`, `kind-debt`, `kind-belief`, `kind-other` | one colour each, different from the four above |
-| `kind-same-person` | a colour of its own, a thick line, and the mark `＝` before the label. It must be easy to tell from every other line, also when it is dashed. |
-| `private` | dashed. It means: the claim's `knownBy` lists only named entities. |
-| `ended` | grey, 50% see-through |
-| `anchor` | thicker border |
+| `rel-romance` | red |
+| `rel-family` | green |
+| `rel-friendship`, `rel-loyalty`, `rel-mentor`, `rel-employment` | blue, each a different shade |
+| `rel-rivalry`, `rel-other` | black, and a dark grey that is not the "ended" grey |
+| `kind-address`, `kind-thought`, `kind-debt`, `kind-belief`, `kind-other` | one colour each, different from the ones above |
+| `kind-same-person` | a colour of its own. In multiple mode also a thick line and the mark `＝` before the label. |
+| a part with `ended: true` | grey |
+| class `private` | the whole line is dashed. Every claim on it is known only by named entities. |
+| class `ended` | the whole line is grey, 50% see-through |
+| class `anchor` | thicker border |
 
 Colours are chosen in Task 16 with the `frontend-design:frontend-design` skill. In this
 task use any clear placeholder colours, as named constants at the top of `style.ts`.
@@ -1309,24 +1336,31 @@ task use any clear placeholder colours, as named constants at the top of `style.
 
   | Case ID | Case | Expected |
   |---|---|---|
-  | `LN-01` | Single mode | Exactly one edge between `jia` and `yi`. Its `claimIds` has `rel-jia-yi`, both address claims and both thought claims. It has class `two-way-differs`. |
+  | `LN-01` | Single mode | Exactly one edge between `jia` and `yi`. Its `claimIds` has `rel-jia-yi`, both address claims and both thought claims. It has class `two-way-differs` and no arrow class. No edge has `badges`. |
+  | `LN-13` | Single mode | The `jia`–`yi` edge has 3 parts, in this order: `relationship` (`colorKey` `rel-family`), `address`, `thought`. `source` is `entity:jia`. `mainClaimId` is `rel-jia-yi`. |
+  | `LN-12` | Single mode | The `jia`–`ji` edge has 1 part: `relationship`, `colorKey` `rel-friendship`. The `mask`–`jia` edge has 1 part and the class `arrow-from` (its main claim goes `mask` -> `jia`). |
+  | `LN-14` | Hand-made `Visible`: entities `a` and `b`, a mutual relationship and a debt. Build once with the relationship written `a` -> `b`, once written `b` -> `a`. | The two edges are deep equal. `source` is `entity:a` both times, and the parts are in the same order. |
+  | `LN-15` | Hand-made: pair `a`–`b` with `r-1` (relationship, family, `ended: true`) and `d-1` (debt, `a` -> `b`, `ended: false`) | Parts: `relationship` with `ended: true`, then `debt` with `ended: false`. The edge does not have class `ended`. `mainClaimId` is `d-1`: a claim that has not ended comes first. The edge has class `arrow-to`. |
+  | `LN-16` | Single mode, then multiple mode | `bing`–`ding`: `mainClaimId` is `rel-private` (romance comes before mentor). The relationship part has `colorKey` `rel-romance`. In multiple mode the relationship edge has class `rel-romance`. |
+  | `LN-17` | Multiple mode | The address edge of `jia`–`yi` has `mainClaimId` `addr-jia-yi`, and the thought edge has `thought-jia-yi-pos`: the lower claim id wins a tie. |
+  | `LN-18` | Hand-made: pair `a`–`b` with `s-1` (same-person) and `r-1` (relationship, family), both not ended | Parts: `same-person`, then `relationship`. `mainClaimId` is `s-1`. |
   | `LN-01` | Single mode | 9 edges in all: `jia`–`yi`, `yi`–`bing`, `bing`–`ding`, `ding`–`wu`, `wu`–`ji`, `jia`–`ji`, `mask`–`jia`, `mask`–`ji`, `xin`–`mask` |
   | `LN-02` | Multiple mode | 3 edges between `jia` and `yi`, one per kind: `entity:jia\|entity:yi#relationship`, `...#address` and `...#thought`. Not 5. The address edge has both address claims in `claimIds`, and `count` 2. |
   | `LN-02` | Multiple mode | 13 edges in all: `jia`–`yi` 3, `yi`–`bing` 2 (relationship, debt), `bing`–`ding` 1, `ding`–`wu` 2 (relationship, belief), `wu`–`ji` 1, `jia`–`ji` 1, `mask`–`jia` 1, `mask`–`ji` 1, `xin`–`mask` 1 |
   | `LN-09` | Multiple mode | The address edge and the thought edge of `jia`–`yi` have class `two-way-differs` and no arrow class |
   | `LN-09` | Multiple mode | The belief edge of `ding`–`wu` has class `arrow-to` (`ding` -> `wu`). The debt edge of `yi`–`bing` has class `arrow-from` (`yi` -> `bing`, and `bing` is first in the pair key). A relationship edge with only mutual claims has no arrow class. |
   | `LN-03` | Either mode | No edge has a membership claim id or `fact-bing` in `claimIds`. No edge has class `kind-membership` or `kind-fact`. |
-  | `LN-04` | Single mode | The `wu`–`ji` edge exists and has class `ended` |
+  | `LN-04` | Single mode | The `wu`–`ji` edge exists and has class `ended`. Its one part has `ended: true`. |
   | `LN-04` | Single mode, limit 0 | The `wu`–`ji` edge exists and does not have class `ended` |
   | `LN-04` | Single mode, limit 1 | No node for `ji` and no `wu`–`ji` edge. `ji` has no level, and a line needs both ends on the map. |
   | `LN-04` | Multiple mode | The relationship edge of `wu`–`ji` has class `ended`. The relationship edge of `bing`–`ding` does not. |
   | `LN-05` | Multiple mode | The relationship edge of `bing`–`ding` holds `rel-bing-ding` and `rel-private`. It does not have class `private`, because only one of the two is private. |
-  | `LN-05` | Single mode | The `bing`–`ding` edge does not have class `private`. Its main claim is `rel-bing-ding`. |
+  | `LN-05` | Single mode | The `bing`–`ding` edge does not have class `private`, by the same rule: not every claim on it is private. Its main claim, `rel-private`, is private, and that does not matter. |
   | `LN-11` | Single mode | The `mask`–`ji` edge has class `private`. Its only claim, `rel-mask-ji`, is private. |
   | `LN-11` | Multiple mode | The edge `entity:ji\|entity:mask#relationship` has class `private` |
   | `LN-11` | Single mode, limit 2 | There is no `mask`–`ji` edge |
-  | `SM-06` | Either mode | One edge joins `xin` and `mask`. It has the classes `kind-same-person` and `private`: its only claim is private. In multiple mode its id is `entity:mask\|entity:xin#same-person`. |
-  | `LY-13` | Single mode, limit 0 | No node for `geng` and no node for `xin`. No edge has class `kind-same-person`. |
+  | `SM-06` | Either mode | One edge joins `xin` and `mask`. Its one part has `colorKey` `kind-same-person`. It has the class `private`: its only claim is private. In multiple mode it also has the class `kind-same-person`. In multiple mode its id is `entity:mask\|entity:xin#same-person`. |
+  | `LY-13` | Single mode, limit 0 | No node for `geng` and no node for `xin`. No edge has a part of kind `same-person`. |
   | `LN-06` | `kinds: ['relationship']`, multiple mode | 8 edges. Every edge has class `kind-relationship`. |
   | `LN-06` | `certainties: ['author']`, multiple mode | Exactly one edge: the relationship edge of `jia`–`ji`, with `claimIds` `['claim-late']` |
   | `LN-07` | Depth 1 | No node for `bing`, and no edge that touches `bing` |
@@ -1363,6 +1397,12 @@ type Props = {
 - When `elements` changes, it does not rebuild. It adds new elements, removes missing
   ones, updates `data` and `classes` of the rest, and animates nodes to their new
   positions in 400 ms. Then it fits the view with 40 px padding, also animated.
+- It draws the `parts` of an edge with `line-fill: linear-gradient`. For n parts it sets
+  `line-gradient-stop-colors` to each part's colour twice, and
+  `line-gradient-stop-positions` to the hard stops `0, 100/n, 100/n, 200/n, ...`, so the
+  colours do not blend. A part with `ended: true` uses the grey colour. An edge with one
+  part gets a plain `line-color`. We have not tested this yet. Task 12, question 5, tests
+  it. If that question failed, use the fallback written there.
 - A tap on a node calls `onSelect` with the node key. A tap on an edge calls it with the
   edge id. A tap on the background calls it with `null`.
 - Frames follow the decision of Task 12.
@@ -1489,8 +1529,8 @@ back button goes to the last anchor. It listens to `popstate`.
   other kinds that are drawn as lines (`same-person`, `address`, `thought`, `debt`,
   `belief`, `other`), the look of nodes, frames and panels. Keep in mind: TW Mandarin and
   Japanese text must stay sharp at small sizes, and line colours must be told apart by
-  people with red-green colour blindness (line style or a badge must carry the same
-  meaning as the colour). Write the choices as CSS variables in `app.css` and as constants
+  people with red-green colour blindness. Colour alone is never enough: the legend, the
+  label and the line panel must carry the same meaning as the colour. Write the choices as CSS variables in `app.css` and as constants
   in `style.ts`. Save two screenshots and report the direction in 5 lines.
 - [ ] **Step 2.** All interface text goes in `strings.ts` as one object, in TW Mandarin.
   For example `depth: '層數'`, `lineModeSingle: '單線'`, `lineModeMultiple: '多線'`,
@@ -1515,6 +1555,11 @@ back button goes to the last anchor. It listens to `popstate`.
   group-by select, claim kind filter, certainty filter, and a search box. The search box
   lists visible entities and visible groups that have any visible name (the `names` list)
   whose `zh-TW` or `ja` text contains the typed text. Choosing one sets it as `selected`.
+  Add a legend, opened by a button in the top bar. It lists each line colour with its
+  TW Mandarin name, in `KIND_ORDER`, with the relationship sub-types under
+  "relationship". It also shows what grey and dashed mean. It reads the colours from the
+  constants of `style.ts`. Add one test with no case ID: the legend has one row for each
+  kind that can be on a line, and one for each relationship type.
 - [ ] **Step 5.** Run tests, see them pass. Check by eye with `pnpm dev`.
 - [ ] **Step 6.** Commit: `feat(ui): add the top bar and the visual direction`.
 
@@ -1545,7 +1590,7 @@ shows the same label.
 | Panel | Content, top to bottom |
 |---|---|
 | `NodePanel` | Name in TW Mandarin and Japanese. Other visible names of this entity (the `names` list without the current one). Groups. A **facts** block with the entity's claims of kind `fact`. Then claims grouped by the other node, each group a button that selects that pair. |
-| `LinePanel` | Both names. Then two columns or two blocks: **A toward B** and **B toward A**, with mutual claims in a shared block above. Inside each block, claims are grouped by kind in this order: relationship, same-person, address, thought, belief, debt, other. Then the events both take part in, in snapshot order. |
+| `LinePanel` | Both names. Then two columns or two blocks: **A toward B** and **B toward A**, with mutual claims in a shared block above. Inside each block, claims are grouped by kind in `KIND_ORDER` (same-person, relationship, debt, address, thought, belief, other). The title of each kind block shows the count of its claims. Then the events both take part in, in snapshot order. |
 | `GroupPanel` | Name and kind. Other visible names of the group. Members (from `membership`), each a button that selects the member. Claims of the group. Events of the group. |
 
 Rules for all panels:
@@ -1581,6 +1626,7 @@ Rules for all panels:
   | `GR-01` | Group, `shop` | limit 1 | Lists `bing`, `yi` and `geng`. The reader has not learned `ev-move`. |
   | `LN-10` | Line, `jia`–`yi` | `selected` is `entity:jia\|entity:yi#address` | The address blocks have class `highlighted` and hold `addr-jia-yi` and `addr-yi-jia`. No other block is highlighted. All other claims of the pair are still listed. |
   | `GR-10` | Group, `guild` | limit 1 | Shows 新公會 as the name, and 測試公會 under other names in the ended block |
+  | `PN-10` | Line, `jia`–`yi` | | The title of the address block shows the count 2. The relationship block shows 1. The thought block shows 2. The blocks are in the order relationship, address, thought. |
   | `PN-06` | Any | click "設為中心" | `update` is called with the right anchor. For a line it is the pair. |
 
 - [ ] **Step 2.** Run, see them fail. **Step 3.** Write the components. **Step 4.** Run,
@@ -1616,7 +1662,8 @@ Rules for all panels:
   | `SP-10` | Keep depth all. Add `&l=0` to the address. | The `wu`–`ji` line is not grey. The `jia`–`ji` line is gone, and `ji` is on ring 5. `xin` is gone, and there is no `same-person` line. `mask` is still on ring 1. The panel of `bing` has no fact. |
   | `SL-03` | Open `/?u=test-universe&a=entity:geng&l=0` | `jia` in the centre, and a short notice that does not name `geng` |
   | `SL-04` | Copy the address into a new tab | The same map |
-  | `LN-08` | Look at the lines with a colour-blind filter of the browser's developer tools | Every line kind can still be told apart by its style, badge or mark |
+  | `LN-08` | Look at the lines with a colour-blind filter of the browser's developer tools | Every colour of the legend can still be told apart, or the label and the line panel give the same information |
+  | `LN-20` | Single mode. Look at the `jia`–`yi` line and at a dashed line with an arrow. | The `jia`–`yi` line has 3 colour parts with hard edges: relationship, address, thought, counted from `jia`. Dashes and arrows still show on a line with parts. |
 
 - [ ] **Step 4.** In `docs/edge-cases.md`, change every `planned: PR F` to `tested`. Run
   `pnpm check`. Expected: all pass.

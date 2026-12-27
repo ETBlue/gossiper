@@ -383,7 +383,7 @@ Certainty and "known by" already exist. The model does not need a redesign.
 | Area | Content |
 |---|---|
 | Centre | The graph. Nodes inside group frames. |
-| Top bar | Universe title, search, filters for claim kind and certainty, "group by" selector, line mode switch. |
+| Top bar | Universe title, search, filters for claim kind and certainty, "group by" selector, line mode switch, and a legend of the line colours. |
 | Bottom | Timeline control, with a switch between volume order and in-world order. |
 | Right panel | Opens for a selected node, line or group. On small screens it is a sheet from the bottom. |
 
@@ -393,24 +393,56 @@ Certainty and "known by" already exist. The model does not need a redesign.
 - **Anchor and depth:** the selected item can be made the anchor. The reader picks a depth
   of 1, 2, 3 or all. Only items within that many steps are shown. Default anchor: the main
   character. Default depth: 2.
-- **Line mode:** a switch. *Single* draws one line per pair, coloured by the main
-  relationship sub-type, with badges for other kinds. *Multiple* draws one curved line per
-  claim kind for a pair, not one per claim. Clicking a line of a kind opens the line panel
-  for the pair and shows all claims of that kind.
-- **Main claim:** the claim that gives a line its colour and label. It is the first
-  relationship that has not ended, else the first relationship, else the first claim. In
-  multiple mode the same rule is used inside one kind.
-- **Arrows:** in single mode a line has an arrow when its main claim is one-way. In
-  multiple mode a line has an arrow when every claim on it is one-way and all go the same
-  way. In both modes, when a line has one-way claims in both directions, it is marked as
-  "two ways, different".
-- **Line style:** dashed means that the claim's "known by" lists only named entities (no
-  group, and not `common`). Every other line is solid. Grey means ended. An ended claim
-  stays on the map as a grey line after its end, as long as both of its ends are still on
-  the map. A `same-person` line has a style of its
-  own. A line that holds several claims is grey only when every claim on it has ended. In
-  multiple mode it is dashed only when every claim on it is dashed. In single mode it is
-  dashed when its main claim is.
+- **Line mode:** a switch. *Single* draws one line per pair, in several colours: one part
+  per claim kind on the pair. *Multiple* draws one curved line per claim kind for a pair,
+  not one per claim. Clicking a line of a kind opens the line panel for the pair and
+  shows all claims of that kind.
+- **Kind order:** one fixed order is used everywhere: same-person, relationship,
+  membership, debt, address, thought, belief, fact, other. A membership is never drawn as
+  a line, and a fact has no second end. So these two never become a part of a line. They
+  stay in the list so that panels and lines use one order.
+- **Parts of a single line:**
+
+  | Rule | Detail |
+  |---|---|
+  | One part per kind | Each claim kind that is visible on the pair gets one part. All parts have the same length. |
+  | Order | The parts follow the kind order. They are counted from the entity with the lower ID. So a pair looks the same whichever entity is named first. |
+  | Colour | Each kind has its own colour. The relationship part uses the colour of the sub-type of the top relationship, by the sort under "Main claim". |
+  | Grey part | A part is grey when every visible claim of that kind has ended. |
+  | Same person | `same-person` needs no special rule. It is first in the kind order, so it gets the first part, in its own colour. |
+
+- **Main claim:** the claim that gives a line its label and its arrow. It does not set the
+  colours. Sort the visible claims of the pair by these keys, in this order, and take the
+  first claim:
+
+  | Key | Order |
+  |---|---|
+  | 1. Ended | A claim that has not ended comes before one that has |
+  | 2. Kind | The kind order above |
+  | 3. Sub-type, for relationships | family, romance, employment, loyalty, mentor, friendship, rivalry, other |
+  | 4. In-world start | The latest start first. A claim with no start comes last. |
+  | 5. Record ID | Ascending |
+
+  In multiple mode the same sort is used inside one kind.
+- **Arrows:** in single mode the arrow follows the main claim: a line has an arrow when
+  its main claim is one-way. In multiple mode a line has an arrow when every claim on it
+  is one-way and all go the same way. In both modes, when a line has one-way claims in
+  both directions, it is marked as "two ways, different".
+- **Line style:** the same rule holds in single and in multiple mode.
+  - Dashed: the whole line is dashed only when every claim on it is known only by named
+    entities. That is: the "known by" of each claim lists only named entities, no group
+    and not `common`. Every other line is solid.
+  - Grey: the whole line is grey only when every claim on it has ended. In single mode
+    every part is grey then. An ended claim stays on the map after its end, as long as
+    both of its ends are still on the map.
+- **Limits of the coloured parts:**
+  - More than 4 or 5 parts are hard to read on a short line. For such a pair, multiple
+    mode and the line panel are the answer.
+  - The place of a colour on the line carries no meaning. It does not show a direction
+    or a time.
+  - Colour alone is not enough. The legend, the label and the line panel carry the same
+    information. The line panel shows the count of claims per kind. A single line has no
+    badges.
 - **Group frames:** the "group by" selector picks which kind of group draws the frames,
   because an entity belongs to several groups at once. One exception: when a group is the
   anchor, its frame is always drawn, also when its kind is not the chosen kind.
@@ -479,6 +511,7 @@ The spoiler filter uses "reader learns at" in both modes.
 - A panel shows the "known by" list of a claim. A claim with an empty "known by" shows
   the assumed knowers with the label "assumed" (see 3.6). This list is built in step 3.
 - The line panel lists all claims for the pair, split by direction and grouped by kind,
+  in the kind order of 4.2, with the count of claims per kind,
   each with certainty and source. Related events follow, in order. When it is opened from
   a line of one kind in multiple mode, that kind is highlighted and scrolled into view.
 - The group panel lists members, the group's claims and its events.
