@@ -242,6 +242,7 @@ Model rules that come from the design. Every task in this PR follows them.
 | Time bounds are in-world | `happensFrom`, `happensUntil`, `usedFrom`, `usedUntil` and `since` are an event, a period or a fuzzy date. Never a step. A bound that is a period or a date can have its own `learnAt`. | 3.4 |
 | Certainty and sources | Every claim, event, name and order link has `certainty` and at least one source. There is no default value. Entities and groups have neither. A `knownBy` entry may leave both out. Then `buildSnapshot` copies them from its record. | 3.1 |
 | Japanese original | Every name and every label of a form of address must have `ja`. Other text may have it. | 2 |
+| Time basis | A claim and an event have `timeBasis`: `stated` or `estimated`. Missing means `stated`. Reading order is never used as in-world time. An event is undated only when it has no `date`, no `periodId` and no order link. | 3.4 |
 | Group names | A group has no plain `name` field. Its names are `Name` records with `owner` set to the group. So a group has names over time, and a group with no visible main name is not visible. | 3.1, 3.3 |
 
 ### Task 3: draft schema
@@ -268,6 +269,7 @@ Model rules that come from the design. Every task in this PR follows them.
   | `DC-06` | A claim of kind `fact` with `to` set | fails, error path ends in `to` |
   | `DC-06` | A claim of kind `relationship` with no `to` | fails, error path ends in `to` |
   | `KN-04` | A `knownBy` entry with no `certainty` and no `sources` | parses |
+  | `TM-12` | An event with no `timeBasis`, then with `timeBasis: 'estimated'`, then with `timeBasis: 'guess'` | parses with `timeBasis` `'stated'`, parses, fails |
   | `TM-05` | A claim with `happensUntil: { kind: 'step', id: 'p1v1' }` | fails |
 
 - [ ] **Step 2.** Run `pnpm test src/model/draft.test.ts`. Expected: fails, module not found.
@@ -286,6 +288,8 @@ Model rules that come from the design. Every task in this PR follows them.
 
   export const Certainty = z.enum(['canon', 'author', 'implied', 'fan-theory'])
   export const Tone = z.enum(['positive', 'negative', 'mixed', 'neutral'])
+  /** Where an in-world time comes from: the story states it, or it was worked out from context. */
+  export const TimeBasis = z.enum(['stated', 'estimated'])
 
   export const Step = z.object({ id: Id, label: Text, part: Text.optional() })
 
@@ -429,6 +433,8 @@ Model rules that come from the design. Every task in this PR follows them.
     tone: Tone.optional(),
     happensFrom: TimeRef.optional(),
     happensUntil: TimeRef.optional(),
+    /** For happensFrom and happensUntil. */
+    timeBasis: TimeBasis.default('stated'),
     /** Only for kind "belief". */
     truth: z.enum(['true', 'false', 'unknown']).optional(),
     /** Only for kind "belief". The reader learns the truth value. Missing means the same as learnAt. */
@@ -452,6 +458,8 @@ Model rules that come from the design. Every task in this PR follows them.
     participants: z.array(z.object({ ref: NodeRef, role: Text.optional() })).min(1),
     date: FuzzyDate.optional(),
     periodId: Id.optional(),
+    /** For date, periodId and the order links of this event. */
+    timeBasis: TimeBasis.default('stated'),
     ...Reviewable,
   })
 
@@ -673,13 +681,18 @@ below, the universe has 16 names.
 |---|---|---|---|
 | `ev-swap-1` | `jia`, `yi` | `p1v2` | Sets `learnAt.comic: 'c2'` |
 | `ev-swap-2` | `jia`, `yi` | `p2v1` | Sets `learnAt.comic: 'c1'`. So in `comic` it comes first. |
-| `ev-leave` | `wu`, `ji` | `p1v2` | The end of `claim-ended` |
-| `ev-undated` | `yi` | `p1v2` | No `date`, no `periodId`. One order link, `order-undated`: `ev-undated` is after `ev-adoption`. |
-| `ev-adoption` | `jia`, `yi` | `p2v1` | The name change of `yi` |
+| `ev-leave` | `wu`, `ji` | `p1v2` | The end of `claim-ended`. One order link, `order-leave`: `ev-leave` is before `ev-adoption`. |
+| `ev-undated` | `yi` | `p1v2` | No `date`, no `periodId` and no order link. It is the only undated event. |
+| `ev-adoption` | `jia`, `yi` | `p2v1` | The name change of `yi`. No `date`. `periodId` is `period-early`, and `timeBasis` is `'estimated'`: a vague time that is still inside a period. So it is not undated. |
 | `ev-reveal` | `jia`, `ding` | `p2v1` | |
 | `ev-move` | `bing` | `p2v1` | The group change of `bing` |
 
-Every event except `ev-undated` has a `date`.
+Every event except `ev-undated` and `ev-adoption` has a `date`. Every record except
+`ev-adoption` has `timeBasis` `'stated'` (left out in the data).
+
+**Periods: 1.** `period-early` (測試早期), with no parent, no start and no end.
+
+**Order links: 1.** `order-leave`.
 
 **Claims: 28.** "Learned at" is the `novel` step. `knownBy` is empty unless the table says
 something else.
@@ -693,7 +706,7 @@ Ties between entities:
 | `rel-bing-ding` | relationship, mentor, mutual | `bing`, `ding` | `p1v1` | |
 | `rel-ding-wu` | relationship, family, mutual | `ding`, `wu` | `p1v1` | |
 | `claim-ended` | relationship, employment, mutual | `wu`, `ji` | `p1v1` | `happensUntil` is event `ev-leave`, which is learned at `p1v2`. `knownBy`: group `guild`. It is the only tie of `ji` before `p2v2`. |
-| `claim-late` | relationship, friendship, mutual | `jia`, `ji` | `p2v2` | Certainty `author`. It makes `ji` level 1 from `jia`. Without it `ji` is level 5. |
+| `claim-late` | relationship, friendship, mutual | `jia`, `ji` | `p2v2` | Certainty `author`. It makes `ji` level 1 from `jia`. Without it `ji` is level 5 at limit 0, and has no level at limits 1 and 2, because `claim-ended` has ended then. |
 | `claim-mask-jia` | relationship, rivalry, one-way | `mask` -> `jia` | `p1v1` | The only tie of `mask` before `p2v2` |
 | `same-xin-mask` | same-person, mutual | `xin`, `mask` | `p2v2` | `knownBy`: entity `jia`, since `ev-reveal`. |
 | `rel-mask-ji` | relationship, loyalty, mutual | `mask`, `ji` | `p2v2` | `knownBy`: entity `mask` and entity `ji`, no `since`. It is the only claim between the two. So its line is private (dashed) in both line modes. From `p2v2` both are level 1 from `jia`, so it changes no level. |
@@ -737,7 +750,9 @@ Every record has certainty `canon`, except `claim-late` (`author`) and
 
 | Fact | Why |
 |---|---|
-| The chain `jia`–`yi`–`bing`–`ding`–`wu`–`ji` gives levels 0 to 5 from `jia` before `p2v2` | Each depth adds one entity |
+| The chain `jia`–`yi`–`bing`–`ding`–`wu`–`ji` gives levels 0 to 5 from `jia` at limit 0 | Each depth adds one entity |
+| At limits 1 and 2 the chain stops at `wu` (level 4), and `ji` has no level | The reader has learned `ev-leave`, so `claim-ended` has ended. An ended claim is not a tie. |
+| At limit 3 and at `'all'`, from `jia`: `yi` 1, `mask` 1, `ji` 1, `bing` 2, `xin` 2, `ding` 3, `wu` 4 | `wu` is not 2: its tie to `ji` has ended |
 | `mask` is level 1 from `jia` at every limit | `claim-mask-jia` is learned at `p1v1` |
 | `xin` has no tie before `p2v2`. From `p2v2` it is level 2 from `jia`. | `same-xin-mask` counts as a normal tie |
 | `geng` never has a level from `jia` | It has only a membership |
@@ -751,7 +766,8 @@ Every record has certainty `canon`, except `claim-late` (`author`) and
   | Case ID | Case | Expected |
   |---|---|---|
   | `DC-14` | `DraftUniverse.parse` on the data, then `checkDraft` | parses, and `checkDraft` returns `[]` |
-  | `DC-14` | `buildSnapshot` | does not throw. The snapshot has 9 entities, 5 groups, 16 names, 28 claims, 7 events, 1 order link. |
+  | `DC-14` | `buildSnapshot` | does not throw. The snapshot has 9 entities, 5 groups, 16 names, 28 claims, 7 events, 1 period, 1 order link. |
+  | `TM-12` | The snapshot | `ev-adoption.timeBasis` is `'estimated'`. `ev-swap-1.timeBasis` is `'stated'`. |
   | `DC-14` | Every id in the tables above | exists in the snapshot |
   | `KN-04` | `fact-bing` in the snapshot | The `jia` entry has certainty `canon` and one source. The `ding` entry has certainty `implied`. |
 
@@ -947,7 +963,7 @@ Rules:
   | `KN-03` | `novel`, limit 1 | `claim-ended` (known by group `guild`) and `claim-group-group` (known by `common`) have `private: false` |
   | `SP-06` | `novel`, limit 1, then limit 2 | `fact-bing.knownBy` has only the `jia` entry, then the `jia` and the `ding` entry. `private` is `true` both times. |
   | `SP-05` | `novel`, limit 1, then limit 2 | `belief-ding.truth` is `'unknown'`, then `'false'` |
-  | `SP-07` | `novel`, limit 1, then limit 2 | `order-undated` is not in `orderLinks`, then it is. `ev-undated` is in `events` both times. |
+  | `SP-07` | `novel`, limit 1, then limit 2 | `order-leave` is not in `orderLinks`, then it is. `ev-leave` is in `events` both times. |
   | `NM-01` | `novel`, limit 1, then limit 2 | `yi`'s name is 測試乙, then 新乙 |
   | `NM-01` | `novel`, limit 2 | `yi.names` has both names. `name-yi` has `ended: true`. |
   | `GR-10` | `novel`, limit 0, then limit 1 | The name of group `guild` is 測試公會, then 新公會. At limit 1 `guild.names` has both names, and `name-guild` has `ended: true`. |
@@ -994,7 +1010,10 @@ export function nodeKey(ref: NodeRef): string
 Rules:
 
 1. Two entity nodes are neighbours when a visible claim joins them that is not a
-   membership. Direction and "ended" do not matter. A `same-person` claim counts like any
+   membership and has `ended: false`. An ended claim is not a tie. A claim whose end the
+   viewer cannot see has `ended: false`, so it still counts. Direction does not matter.
+   An entity with no path of such claims to the anchor gets no level, like any entity
+   with no path. A `same-person` claim counts like any
    other claim. A `fact` has no `to`, so it joins nobody.
 2. Level 0: the anchor node. For a pair, both nodes. For a group anchor, the group and
    every entity that is a member of it (from `visible.membership`).
@@ -1013,10 +1032,11 @@ Rules:
   | `GR-05` | 0 | `jia` | 1 | Groups: `house-a` 0 (members `jia` and `yi`), `shop` 1 (member `yi`). `house-b`, `guild` and `temple` are left out. |
   | `LY-01` | 0 | `jia` | 2 | adds `bing` 2 |
   | `LY-02`, `GR-04` | 0 | `jia` | `'all'` | `ding` 3, `wu` 4, `ji` 5. `xin` is left out (no tie). `geng` is left out (not visible). `wu` is 4, not 2: `claim-group-group` does not join `yi` and `wu`. |
-  | `LY-05` | 1 | `jia` | `'all'` | `ji` is still 5. `claim-ended` has ended, and it still counts as a tie. |
+  | `LY-19` | 1 | `jia` | `'all'` | `wu` 4. `ji` is left out: `claim-ended` has ended, and it was the only tie of `ji`. At limit 0 (row above) the end is not visible and `ji` is 5. |
+  | `LY-05` | `'all'` | `jia` | `'all'` | `ji` 1, `ding` 3, `wu` 4. `wu` is not 2: it moved outward, to the level its other ties give. |
   | `GR-06` | 1 | `jia` | `'all'` | `geng` is visible and is left out. Its membership of `shop` is not a tie. |
   | `SP-01` | `'all'` | `jia` | 1 | `jia` 0, `yi` 1, `mask` 1, `ji` 1 (because of `claim-late`). `xin` is left out. |
-  | `SM-03` | `'all'` | `jia` | 2 | `xin` 2 (through `mask` and `same-xin-mask`). Also `bing` 2 and `wu` 2. |
+  | `SM-03` | `'all'` | `jia` | 2 | `xin` 2 (through `mask` and `same-xin-mask`). Also `bing` 2. Not `wu`, which is level 4. |
   | `SM-03` | 2 | `jia` | `'all'` | `xin` is left out. The reader has not learned `same-xin-mask`. |
   | `LY-01` | 0 | `bing` | 1 | `bing` 0, `yi` 1, `ding` 1. `jia` is left out. |
   | `LY-03` | 0 | pair `jia`, `yi` | 1 | `jia` 0, `yi` 0, `bing` 1, `mask` 1 |
@@ -1096,7 +1116,9 @@ export function computeLayout(
 
 Rules (design 4.3):
 
-1. **Frames.** For `groupBy` of kind K, an entity's frame is the group of kind K that it
+1. **Frames.** When the anchor is a group with at least one member, that group always has
+   a frame, whatever `groupBy` is. Its frame holds its members, and they are in no other
+   frame. For every other entity: for `groupBy` of kind K, an entity's frame is the group of kind K that it
    joined first. That is the first group of kind K in its `visible.membership` list, which
    is already in that order: until step 3, the membership the reader learned first (the
    lower `learnAt`; on a tie the lower group id). Step 3 changes the order to in-world
@@ -1146,7 +1168,7 @@ playhead. Then moving the playhead does not change a node's direction.
   | `LY-11` | Hand-made snapshot: entity `a` has a membership of family `fam-2` learned at step 0 and of family `fam-1` learned at step 1. `selectVisible` at limit 1, then `groupBy: 'family'`. | `membership` of `a` is `['fam-2', 'fam-1']`. `a` is in the frame of `fam-2` and not in the frame of `fam-1`. |
   | `LY-11` | The same, but both memberships are learned at step 0 | `membership` of `a` is `['fam-1', 'fam-2']` (lower group id first). `a` is in the frame of `fam-1`. |
   | `LY-12` | Empty `levels` | Empty layout, no throw |
-  | `LY-17` | Test universe, `'all'`, anchor group `temple` (1 member, `bing`), depth 1 | `bing` is at `(0, 0)`. `yi` and `ding` are on ring 1. |
+  | `LY-17` | Test universe, `'all'`, anchor group `temple` (1 member, `bing`), depth 1 | `bing` is at `(0, 0)`. `yi` and `ding` are on ring 1. With `groupBy: 'none'`, `frames` still has the key `temple`, holding `bing`. |
   | `LY-18` | Test universe, limit 0, anchor group `temple` (no member yet), depth 1 | `levels` has only `temple`. The layout is empty. No throw. |
 
 - [ ] **Step 2.** Run, see it fail. **Step 3.** Write the code. **Step 4.** Run, see it pass.
@@ -1221,8 +1243,8 @@ Rules:
 
 1. Only nodes that have a level are drawn. A node the viewer may not see has no level, so
    it is never drawn, not even faint. A group is drawn, as a `frame` node, only when it
-   also is a key of `layout.frames`. That is: its kind is the chosen `groupBy` kind and it
-   has a member on the map. The key `""` is not a group. A claim between two groups is
+   also is a key of `layout.frames`. That is: it has a member on the map, and its kind is
+   the chosen `groupBy` kind or it is the anchor. An anchor group is always drawn. The key `""` is not a group. A claim between two groups is
    drawn only when both groups are drawn. Only claims whose two ends are both drawn, and that
    pass the `kinds` and `certainties` filters, are drawn. Membership claims and facts are
    never drawn as lines. A fact has no second end.
@@ -1296,6 +1318,7 @@ task use any clear placeholder colours, as named constants at the top of `style.
   | `LN-03` | Either mode | No edge has a membership claim id or `fact-bing` in `claimIds`. No edge has class `kind-membership` or `kind-fact`. |
   | `LN-04` | Single mode | The `wu`–`ji` edge exists and has class `ended` |
   | `LN-04` | Single mode, limit 0 | The `wu`–`ji` edge exists and does not have class `ended` |
+  | `LN-04` | Single mode, limit 1 | No node for `ji` and no `wu`–`ji` edge. `ji` has no level, and a line needs both ends on the map. |
   | `LN-04` | Multiple mode | The relationship edge of `wu`–`ji` has class `ended`. The relationship edge of `bing`–`ding` does not. |
   | `LN-05` | Multiple mode | The relationship edge of `bing`–`ding` holds `rel-bing-ding` and `rel-private`. It does not have class `private`, because only one of the two is private. |
   | `LN-05` | Single mode | The `bing`–`ding` edge does not have class `private`. Its main claim is `rel-bing-ding`. |
@@ -1309,6 +1332,7 @@ task use any clear placeholder colours, as named constants at the top of `style.
   | `LN-07` | Depth 1 | No node for `bing`, and no edge that touches `bing` |
   | `GR-08` | `groupBy: 'family'` | A `frame` node exists for `house-a` and for `house-b`. No `frame` node for `shop`, `guild` or `temple`, and no edge for `claim-group-group`. |
   | `GR-08` | `groupBy: 'none'` | No `frame` node at all, and no edge for `claim-group-group` |
+  | `GR-12` | Anchor group `temple`, depth 1, `groupBy: 'none'`, then `groupBy: 'family'` | Both times a `frame` node exists for `temple`, with the class `anchor`, and `bing` is inside it |
   | `GR-08` | `groupBy: 'company'` | `frame` nodes exist for `shop` and `guild`. `claim-group-group` gives an edge between the two frame nodes. |
   | `LY-07` | Called twice | Deep equal |
 
@@ -1360,8 +1384,8 @@ type Props = {
   show `GraphCanvas` filling the window. Show `載入中…` while loading and the error message
   on failure.
 - [ ] **Step 4.** Run `pnpm dev`. Open the page. Check by eye, and save a screenshot to the
-  scratchpad: `jia` is in the centre. `yi`, `mask` and `ji` are on the first ring. `bing`,
-  `xin` and `wu` are on the second. A `same-person` line joins `xin` and `mask`. Lines have
+  scratchpad: `jia` is in the centre. `yi`, `mask` and `ji` are on the first ring. `bing`
+  and `xin` are on the second. A `same-person` line joins `xin` and `mask`. Lines have
   labels.
 - [ ] **Step 5.** In `docs/edge-cases.md`, change every `planned: PR E` to `tested`. Run
   `pnpm check`. Expected: all pass.
@@ -1514,7 +1538,9 @@ line, the anchor becomes the pair.
 
 `ClaimRow` shows one claim: the label, the note, a certainty badge, a "private" mark when
 `private` is true, an "ended" mark, the tone, for a belief its truth (true, false or
-unknown), and each source as its title plus `where`, as a link when the source has a URL.
+unknown), the label `strings.estimated` when `timeBasis` is `'estimated'`, and each source
+as its title plus `where`, as a link when the source has a URL. An event row in a panel
+shows the same label.
 
 | Panel | Content, top to bottom |
 |---|---|
@@ -1541,6 +1567,7 @@ Rules for all panels:
   |---|---|---|---|
   | `PN-01` | Line, `jia`–`yi` | | `addr-jia-yi`'s label is inside the block "A toward B" and `addr-yi-jia`'s inside "B toward A" |
   | `PN-02` | Line, `jia`–`yi` | | Each claim shows a certainty badge and at least one source title |
+  | `TM-12` | Line, `jia`–`yi` | | The row of `ev-adoption` shows the label "estimated". The rows of `ev-swap-1` and `ev-swap-2` do not. |
   | `SP-09` | Node, `bing` | limit 0 | `fact-bing`'s label is not in the document |
   | `PN-03` | Node, `bing` | limit 1 | `fact-bing`'s label is inside the facts block, with a "private" mark |
   | `NM-02` | Node, `yi` | | Shows 新乙 as the name. Shows 測試乙 under other names, in the ended block. |
@@ -1576,8 +1603,8 @@ Rules for all panels:
 
   | Case ID | Do | See |
   |---|---|---|
-  | | Open the page | `jia` in the centre, depth 2. 7 entity nodes: `jia`, `yi`, `mask`, `ji`, `bing`, `xin`, `wu`. A `same-person` line joins `xin` and `mask`. It is dashed. The `mask`–`ji` line is dashed too. |
-  | | Set depth to 1, then all | Nodes leave and come back. With all, `ding` is added. `geng` never shows. |
+  | | Open the page | `jia` in the centre, depth 2. 6 entity nodes: `jia`, `yi`, `mask`, `ji`, `bing`, `xin`. A `same-person` line joins `xin` and `mask`. It is dashed. The `mask`–`ji` line is dashed too. |
+  | | Set depth to 1, then all | Nodes leave and come back. With all, `ding` and `wu` are added. `wu` is on ring 4. `geng` never shows. |
   | | Double tap `bing`, depth 1 | `bing` in the centre. `jia` is gone. |
   | `PN-07` | Press the browser's back button | `jia` is the anchor again |
   | | Group by family | Frames appear. Members sit together. |
@@ -1649,7 +1676,11 @@ reviews every record in the PR.
   a source with `where` set to the volume, a certainty label, and `learnAt`. Leave
   `knownBy` empty when the source does not say who knows. Empty means "not recorded". A fact the agent is not sure of gets `certainty: 'implied'` and a
   line in `TO-VERIFY.md`.
-- [ ] **Step 5.** About 8 events with participants.
+- [ ] **Step 5.** About 8 events with participants. Give each event a best estimate of its
+  in-world time (design 3.4): a date, a period or an order link. Do not use the reading
+  order as in-world time. Set `timeBasis: 'estimated'` when the story does not state the
+  time, and list the event in `TO-VERIFY.md`. Leave an event undated only when the
+  context gives nothing.
 - [ ] **Step 6.** Rules for the text: facts in our own words; forms of address are the only
   quotes; no copied sentences from the books or from a wiki. Do not read sites that block
   automated readers.

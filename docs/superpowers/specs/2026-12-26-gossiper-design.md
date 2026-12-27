@@ -75,6 +75,7 @@ about A alone and has no B.
 | Content | A short label for the map and a longer note for the panel. TW Mandarin. The Japanese original is stored for every form of address, and for other text when the translation loses meaning. |
 | Tone | Positive, negative, mixed, neutral. |
 | Happens from, happens until | In-world bounds. Each is an event, a period or a fuzzy date. See 3.4. Ended claims keep their end point and are never deleted. |
+| Time basis | Says where the in-world time of this claim comes from: `stated` (the story gives it) or `estimated` (the agent or the owner worked it out from context). Missing means `stated`. See 3.4. |
 | Reader learns at | A progress step, per version. The spoiler filter uses this field. See 3.7. |
 | Known by | A list of who knows this and since when. Anyone who is not in the list does not know it. See 3.6. |
 | Certainty | Canon, author statement, implied, fan theory. |
@@ -155,9 +156,22 @@ The app computes the order:
 - Unclear order: events share one band. The app does not invent a sequence.
 - Conflict (A before B and B before A): flagged in the admin page. Not published until
   fixed.
-- No time data: the event appears on the volume timeline, and in an "undated" list on the
-  in-world view.
+- Undated: the event appears on the volume timeline, and in an "undated" list on the
+  in-world view. An event is undated only when it has no date, no period and no order
+  link. See "Reading order is never in-world time" below.
 - An order link is hidden from a viewer while either of its two events is hidden.
+
+#### Reading order is never in-world time
+
+Authors often mix timelines. So the place of an event in the books says nothing about
+when it happened inside the story. The app never uses reading order as in-world time.
+
+| Rule | Detail |
+|---|---|
+| Every event gets a best estimate | The agent, or the owner, works out the in-world time from the context. |
+| A vague phrase is still time information | "A long time ago" becomes a wide fuzzy date, a period, or an order link ("before event X"). Such an event is not undated. |
+| Time basis | The time of a claim or an event has a mark: `stated` (the story gives it) or `estimated` (worked out from context). Missing means `stated`. Panels show the label "estimated". |
+| Undated | Only an event that still has no date, no period and no order link after that effort. Only these go to the "undated" list. |
 
 #### Time bounds
 
@@ -191,7 +205,9 @@ Nobody writes these by hand. All of them count only records the viewer may see.
   take part in. Sets line thickness.
 - **Importance:** the count of visible claims and events per entity. Sets node size.
 - **Level:** the number of steps from the anchor at the playhead. A `same-person` claim
-  counts as a normal tie.
+  counts as a normal tie. An ended claim does not count. A claim counts as ended only
+  when the viewer can see its end (3.4). An entity with no path of current claims to the
+  anchor has no level and is not drawn, at any depth.
 
 ### 3.6 Knowledge, beliefs and same person
 
@@ -390,12 +406,14 @@ Certainty and "known by" already exist. The model does not need a redesign.
   "two ways, different".
 - **Line style:** dashed means that the claim's "known by" lists only named entities (no
   group, and not `common`). Every other line is solid. Grey means ended. An ended claim
-  stays on the map as a grey line after its end. A `same-person` line has a style of its
+  stays on the map as a grey line after its end, as long as both of its ends are still on
+  the map. A `same-person` line has a style of its
   own. A line that holds several claims is grey only when every claim on it has ended. In
   multiple mode it is dashed only when every claim on it is dashed. In single mode it is
   dashed when its main claim is.
 - **Group frames:** the "group by" selector picks which kind of group draws the frames,
-  because an entity belongs to several groups at once.
+  because an entity belongs to several groups at once. One exception: when a group is the
+  anchor, its frame is always drawn, also when its kind is not the chosen kind.
 - **Group lines:** claims between groups are drawn between frames. A group has a frame
   only when its kind is the kind chosen in "group by". So a claim between two groups is
   drawn only when both groups have a frame.
@@ -411,6 +429,8 @@ Certainty and "known by" already exist. The model does not need a redesign.
 | What can change a direction | A change of one of these: anchor, depth, "group by", version, the reader's limit. |
 | An entity in two groups of the same kind | It uses one group for its frame. Until step 3: the group whose membership the reader learned first (the lower "reader learns at"; on a tie the lower group id). From step 3: the group it joined first in in-world order. |
 | Distance can change over time | An entity moves inward or outward when its level changes. |
+| A tie ends | An ended tie does not count for the level. So the entity moves outward, to the level that its other ties give. |
+| Every tie toward the anchor has ended | The entity has no level. It is treated like any entity with no path to the anchor: it is not drawn, at any depth. Its ended lines are not drawn either, because a line needs both ends on the map. |
 | Changing the anchor | The map rearranges with an animation. |
 
 An anchor can be an entity (one node at the centre), a relation (both entities at the
@@ -453,6 +473,7 @@ The spoiler filter uses "reader learns at" in both modes.
 - Each panel has a switch: "at this moment" (default) or "everything up to my limit".
 - "At this moment" lists current items first. Ended items are folded below them. An item
   counts as ended only when the viewer can see its end (see 3.4).
+- A claim or an event whose time basis is `estimated` shows the label "estimated".
 - The node panel has a block for claims of kind `fact`. A fact is not a line, so this
   block and the profile page are where it is shown.
 - A panel shows the "known by" list of a claim. A claim with an empty "known by" shows
@@ -572,6 +593,12 @@ Rules for agents:
 - Write facts in their own words. Give a source reference. Use only very short quotes,
   such as a form of address.
 - Do not copy in bulk from sites that block automated readers.
+- Give every event and every claim with time bounds a best estimate of its in-world time.
+  Never use the reading order as in-world time. A vague phrase such as "a long time ago"
+  becomes a wide fuzzy date, a period, or an order link. Mark a time that the story does
+  not state as `estimated`. Leave an event undated only when the context gives nothing.
+  The check run and the owner's review look at estimated times as they look at any
+  other claim.
 - For the key pairs, record who knows each claim and since when. Leave "known by" empty when
   the source does not say. Empty means "not recorded". Do not guess.
 - When the reader or a character takes two faces for different people, propose two
