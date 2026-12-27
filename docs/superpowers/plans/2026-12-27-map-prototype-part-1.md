@@ -56,16 +56,21 @@ Pass these down in every subagent brief.
 
 | The design said | This plan does | Why |
 |---|---|---|
-| Step 1 builds database tables and access rules | The model is built as TypeScript types, validation and a snapshot builder. Tables move to step 5 (admin). | The map reads only the snapshot. Nothing reads a database until the admin page exists. The model can still change cheaply while the map shows us what is missing. No Supabase account is needed for this milestone. |
-| Step 1 has one sample set of about 10 characters | Two sets: a made-up **test universe** and a **小書痴的下剋上 sample** | 第一部 and 第二部 have no `same-person` case and no version order change that I know of. Tests need every hard case, so they use made-up data. The real sample is for looking at the map. |
-| Step 2 has no time control | The map shows everything the viewer knows, up to a fixed reader's limit. There is no playhead. This is the volume order rule of design 3.4 with the playhead at the limit: a record has started when the reader has learned it, and it has ended when the reader has learned its end. Ended claims are grey. | The playhead and the time ordering are step 3. |
 | In-world time can differ per version (3.7) | In-world time per version is not in this plan. Each record has one value for all versions. | No sample data needs it yet. It is added when a second version has data that needs it. |
 | A shared link stores universe, anchor, depth, line mode, "group by", version, time mode and playhead (4.3) | The address stores universe, anchor, depth, line mode and "group by". It also stores the two filters and the selected item. Version, time mode and playhead are added with their controls. | The version selector and the playhead are not in this plan. |
 | A shared link never stores the reader's limit (4.3) | The address has `l`, a reader's limit. It is a test tool only. Step 3 removes it. | Until step 3 there is no other way to check spoiler hiding by hand. |
 | A panel shows the "known by" list, with the label "assumed" when the list is empty (3.6, 4.5) | Panels show only a "private" mark. The list and the "assumed" label are not in this plan. They are built in step 3. | The assumed rule needs "at that time", so it needs the time ordering. |
+| A new claim kind is a new row, not a code change (3.2) | The lists of claim kinds, group kinds and relationship types are `z.enum` lists in code. A new kind is a code change. | There is no database and no admin page until step 5. Until then the lists live in code. |
 | Panels have a switch "at this moment" or "everything up to my limit" (4.5) | No switch. Panels list current items first and ended items folded below. | The switch needs the playhead (step 3). |
 
-The design document's build order (section 7) is updated in the same PR as this plan.
+The build order of the design (section 7) already says what steps 1 and 2 build: types,
+validation and a snapshot builder, two sample sets, and a map with no time control. So
+these are not changes.
+
+How this plan shows time without a playhead: the map shows everything the viewer knows,
+up to a fixed reader's limit. This is the volume order rule of design 3.4 with the
+playhead at the limit. A record has started when the reader has learned it. It has ended
+when the reader has learned its end. Ended claims are grey.
 
 ## Not in this plan
 
@@ -93,8 +98,10 @@ The design document's build order (section 7) is updated in the same PR as this 
 | F | Controls and panels | 15 to 18 |
 | G | 小書痴的下剋上 sample data | 19 |
 
-Each PR goes into `main`. Each starts from `main` after the one before it is merged. PR G
-does not depend on E or F and can be done beside them.
+Each PR goes into `main`. Each starts from `main` after the one before it is merged. One
+exception: the data of PR G needs only PR B, so it can be written beside PR E and PR F.
+But its screenshot step (Task 19, Step 8) needs the map and the panels. So that step runs
+after PR F is merged, and PR G is opened after it.
 
 ## File structure
 
@@ -106,6 +113,8 @@ docs/edge-cases.md                 every edge case, as rules by example, with ID
 data/
   test-universe/index.ts           made-up data, covers every hard case
   bookworm/index.ts                小書痴的下剋上 sample, about 10 characters
+  bookworm/TO-VERIFY.md            what the owner must confirm in the sample
+spike/                             the Cytoscape test of Task 12: one page and its notes
 scripts/build-snapshots.ts         data/*  ->  public/snapshots/*.json
 scripts/check-edge-cases.ts        docs/edge-cases.md  <->  test titles
 public/snapshots/                  built files, not committed
@@ -135,8 +144,10 @@ src/
   main.tsx
 ```
 
-Every file in `model/`, `view/` and `graph/buildElements.ts` has a test file next to it,
-named `<name>.test.ts`.
+Every file in `model/` and `view/` that holds a function, and `graph/buildElements.ts`,
+has a test file next to it, named `<name>.test.ts`. `snapshot.ts` and `viewer.ts` hold
+only types and schemas, so they have no test file of their own. The tests of
+`buildSnapshot.ts` and `selectVisible.ts` cover them.
 
 `docs/edge-cases.md` already exists. It was written with the design. Until a PR adds the
 test for a case, the case has the status `planned: PR C` (or another PR letter). The PR
@@ -319,6 +330,10 @@ Model rules that come from the design. Every task in this PR follows them.
     sourceId: Id,
     /** Chapter, page or Q&A number, as free text. */
     where: z.string().optional(),
+    /** Optional. The step of the reference version (the volume) where this is told. */
+    stepId: Id.optional(),
+    /** Optional. The chapter number inside that step. Allows a finer reader's limit later. */
+    chapter: z.number().int().positive().optional(),
   })
 
   export const Knower = z.discriminatedUnion('type', [
@@ -502,9 +517,10 @@ export function checkDraft(draft: DraftUniverse): DraftProblem[]
   | `VR-08` | `no-reference-version` | Not exactly one version has `isReference: true` |
   | `VR-08` | `no-default-version` | Not exactly one version has `isDefault: true` |
   | `DC-08` | `unknown-ref` | A `NodeRef`, `sourceId`, `eventIds` item, `periodId`, `parentId`, a time bound's event or period id, knower id, `appliesTo` item, order link event id, or `defaultAnchor` points to a record that does not exist |
-  | `DC-08` | `unknown-step` | A value of `learnAt`, of `truthLearnAt`, or of a time bound's `learnAt` is not a step id of that version. Or a `stepTable` value is not a step id of the reference version. |
-  | `VR-10` | `no-reference-learn-at` | A `learnAt` has no value for the reference version, and the record applies to the reference version |
-  | `VR-11` | `step-table-gap` | A version that is not the reference has a step with no `stepTable` entry, and at least one record needs it |
+  | `DC-08` | `unknown-step` | A value of `learnAt`, of `truthLearnAt`, or of a time bound's `learnAt` is not a step id of that version. Or a `stepTable` value, or a `stepId` of a source reference, is not a step id of the reference version. |
+  | `VR-10` | `no-reference-learn-at` | A `learnAt` has no value for the reference version, and the record applies to the reference version (its `appliesTo` is empty or holds the reference version) |
+  | `VR-17` | `no-learn-at` | A record does not apply to the reference version, and its `learnAt` has no value for a version that it applies to. The problem is given once per missing version. |
+  | `VR-11` | `step-table-gap` | A step of a version that is not the reference has no `stepTable` entry. Every such step is flagged, one problem per step. It does not matter whether a record needs it. |
   | `DC-09` | `no-main-name` | An entity or a group has no name of kind `main` |
   | `GR-07` | `membership-shape` | A claim of kind `membership` is not entity -> group |
   | `SM-07` | `same-person-shape` | A claim of kind `same-person` is not entity <-> entity, or is not `mutual` |
@@ -518,6 +534,7 @@ export function checkDraft(draft: DraftUniverse): DraftProblem[]
   |---|---|---|
   | `VR-09` | Two versions. `ln` has `isReference: true`. `manga` has `isDefault: true` and a full step table. | `[]` |
   | `VR-10` | A claim with `appliesTo: ['manga']` and `learnAt: { manga: 'm1' }`, where `ln` is the reference | `[]` |
+  | `VR-17` | Three versions, `ln` (reference), `manga` and `anime`. A claim with `appliesTo: ['manga', 'anime']` and `learnAt: { manga: 'm1' }` | One `no-learn-at` problem, for `anime` |
 
 - [ ] **Step 2.** Run. Expected: fail.
 - [ ] **Step 3.** Write `checkDraft`. Build one `Map` of id to record kind first, then run
@@ -557,10 +574,18 @@ version. The same steps resolve `truthLearnAt` and a time bound's `learnAt`.
 
 1. If `r.appliesTo` is not empty and does not include `v`: `null`.
 2. Else if `r.learnAt[v]` is set: the index of that step in `v`.
-3. Else if `v` is the reference version: this cannot happen, `checkDraft` stops it.
-4. Else: find the first step of `v`, in order, whose `stepTable` entry is at or after
-   `r.learnAt[ref]` in the reference version's order. Use its index. If there is none,
-   the record comes after the end of `v`: `null`.
+3. Else `v` is not the reference version and `r` applies to the reference version.
+   `checkDraft` stops every other case (`no-reference-learn-at`, `no-learn-at`). Let `s`
+   be `r.learnAt[ref]`. Use the step table of `v`, on the safe side:
+   - Take the **last** step of `v`, in order, whose `stepTable` entry equals `s`. Use its
+     index.
+   - If no step of `v` maps to exactly `s`: take the first step of `v` whose entry is
+     after `s` in the reference version's order. Use its index.
+   - If there is none: the record comes after the end of `v`: `null`.
+
+Why the last step: when 5 episodes map to one volume, a fact from that volume could come
+from any of the 5. Placing it at the last one can show it too late, but never too early.
+A record that the version shows earlier sets its own `learnAt` for that version.
 
 The default version plays no part in this. Changing `isDefault` changes no position.
 
@@ -574,6 +599,9 @@ The default version plays no part in this. Changing `isDefault` changes no posit
   | `VR-03` | The same, but the claim sets `learnAt.manga: 'm1'` | `learnAt.manga === 0` |
   | `VR-04` | A claim with `appliesTo: ['ln']` | `learnAt.manga === null` |
   | `VR-05` | A claim learned at a reference step after the last step that manga maps to | `learnAt.manga === null` |
+  | `VR-15` | Manga steps `m1` and `m2` map to `p1v1`. `m3`, `m4` and `m5` map to `p1v2`. A claim learned at `p1v2`, no manga value. | `learnAt.manga === 4`, the index of `m5`. Not 2. |
+  | `VR-15` | The same. A second claim learned at `p1v2` sets `learnAt.manga: 'm3'`. | `learnAt.manga === 2` |
+  | `VR-16` | Manga steps `m1` -> `p1v1`, `m2` and `m3` -> `p2v1`. No step maps to `p1v2`. A claim learned at `p1v2`. | `learnAt.manga === 1`, the index of `m2`: the first step that maps to a later reference step |
   | `VR-09` | The same draft as `VR-02`, but `manga` has `isDefault: true` and `ln` does not | Every `learnAt` is the same as in `VR-02` |
   | `TM-04` | A claim learned at `p1v2` with `happensUntil: { kind: 'date', ... }` and no `learnAt` on the bound | `happensUntil.learnAt.ln === 1` |
   | `TM-04` | A belief learned at `p1v2` with no `truthLearnAt` | `truthLearnAt.ln === 1` |
@@ -653,7 +681,7 @@ below, the universe has 16 names.
 
 Every event except `ev-undated` has a `date`.
 
-**Claims: 27.** "Learned at" is the `novel` step. `knownBy` is empty unless the table says
+**Claims: 28.** "Learned at" is the `novel` step. `knownBy` is empty unless the table says
 something else.
 
 Ties between entities:
@@ -668,7 +696,8 @@ Ties between entities:
 | `claim-late` | relationship, friendship, mutual | `jia`, `ji` | `p2v2` | Certainty `author`. It makes `ji` level 1 from `jia`. Without it `ji` is level 5. |
 | `claim-mask-jia` | relationship, rivalry, one-way | `mask` -> `jia` | `p1v1` | The only tie of `mask` before `p2v2` |
 | `same-xin-mask` | same-person, mutual | `xin`, `mask` | `p2v2` | `knownBy`: entity `jia`, since `ev-reveal`. |
-| `rel-private` | relationship, romance, mutual | `bing`, `ding` | `p1v2` | `knownBy`: entity `bing` and entity `ding`, no `since`. It is the test for the `private` flag on a line. `bing` and `ding` are already neighbours, so it changes no level. |
+| `rel-mask-ji` | relationship, loyalty, mutual | `mask`, `ji` | `p2v2` | `knownBy`: entity `mask` and entity `ji`, no `since`. It is the only claim between the two. So its line is private (dashed) in both line modes. From `p2v2` both are level 1 from `jia`, so it changes no level. |
+| `rel-private` | relationship, romance, mutual | `bing`, `ding` | `p1v2` | `knownBy`: entity `bing` and entity `ding`, no `since`. It shares its line with `rel-bing-ding`, which is not private. So it tests a line where only some claims are private. `bing` and `ding` are already neighbours, so it changes no level. |
 | `belief-ding` | belief, one-way | `ding` -> `wu` | `p1v2` | `ding` believes `wu` is dead. `truth: 'false'`. `truthLearnAt` is `p2v1`. |
 | `claim-novel-only` | debt, one-way | `yi` -> `bing` | `p1v1` | `appliesTo: ['novel']` |
 | `addr-jia-yi`, `addr-yi-jia` | address, one-way | `jia` -> `yi`, `yi` -> `jia` | `p1v1` | Different labels each way |
@@ -712,16 +741,17 @@ Every record has certainty `canon`, except `claim-late` (`author`) and
 | `mask` is level 1 from `jia` at every limit | `claim-mask-jia` is learned at `p1v1` |
 | `xin` has no tie before `p2v2`. From `p2v2` it is level 2 from `jia`. | `same-xin-mask` counts as a normal tie |
 | `geng` never has a level from `jia` | It has only a membership |
-| `fact-bing`, `same-xin-mask` and `rel-private` are private. No other claim is. | Their `knownBy` lists only entities |
+| `fact-bing`, `same-xin-mask`, `rel-private` and `rel-mask-ji` are private. No other claim is. | Their `knownBy` lists only entities |
+| Visible claims in `novel`: 20 at limit 0, 24 at limit 1, 25 at limit 2, 28 at limit 3 and at `'all'` | 20 are learned at `p1v1`, 4 at `p1v2`, 1 at `p2v1`, 3 at `p2v2` |
 | `jia` and `yi` share 1 visible event at limit 1, and 3 from limit 2 | `ev-swap-1`, then `ev-swap-2` and `ev-adoption` |
-| `comic` has 24 claims | `claim-late` and `same-xin-mask` are learned at `p2v2`, so they have no position in `comic`. `claim-novel-only` applies to `novel` only. 27 - 3 = 24. |
+| `comic` has 24 claims | `claim-late`, `same-xin-mask` and `rel-mask-ji` are learned at `p2v2`, so they have no position in `comic`. `claim-novel-only` applies to `novel` only. 28 - 4 = 24. |
 
 - [ ] **Step 1.** Write `data/test-universe/index.test.ts`:
 
   | Case ID | Case | Expected |
   |---|---|---|
   | `DC-14` | `DraftUniverse.parse` on the data, then `checkDraft` | parses, and `checkDraft` returns `[]` |
-  | `DC-14` | `buildSnapshot` | does not throw. The snapshot has 9 entities, 5 groups, 16 names, 27 claims, 7 events, 1 order link. |
+  | `DC-14` | `buildSnapshot` | does not throw. The snapshot has 9 entities, 5 groups, 16 names, 28 claims, 7 events, 1 order link. |
   | `DC-14` | Every id in the tables above | exists in the snapshot |
   | `KN-04` | `fact-bing` in the snapshot | The `jia` entry has certainty `canon` and one source. The `ding` entry has certainty `implied`. |
 
@@ -736,7 +766,7 @@ Every record has certainty `canon`, except `claim-late` (`author`) and
   `<id>: <n> entities, <n> claims, <n> events`. On a problem, print each `DraftProblem` on
   its own line and exit 1.
 - [ ] **Step 6.** Run `pnpm build:snapshots`. Expected:
-  `test-universe: 9 entities, 27 claims, 7 events` and exit 0.
+  `test-universe: 9 entities, 28 claims, 7 events` and exit 0.
 - [ ] **Step 7.** Commit: `feat(data): add the test universe and the snapshot script`.
 
 ### Task 7: edge case check
@@ -761,7 +791,9 @@ export function checkEdgeCases(markdown: string, files: TestFile[]): CaseProblem
 
 Rules:
 
-1. A case ID is two capital letters, a dash and two digits: `/[A-Z]{2}-\d{2}/`.
+1. A case ID is two capital letters, a dash and two digits: `/[A-Z]{2}-\d{2}/`. Cells of
+   a table row are split at `|`. A `|` inside backticks, and a `|` written as `\|`, is
+   not a cell border.
 2. A test carries an ID when a string in the test file starts with `[ID]`, for example
    `it('[SP-03] hides an entity the reader has not met', ...)`. A row of an `it.each`
    table counts in the same way, when its title string starts with `[ID]`. The pattern
@@ -788,6 +820,7 @@ Rules:
   | A test file with `it.each([['[SP-01] a'], ['[SP-02] b']])` | `findTestIds` returns both IDs |
   | A test title that has `[SP-01]` in the middle, not at the start | `findTestIds` returns nothing |
   | A table row whose first cell is not a case ID | `readCases` skips it |
+  | A row for `SP-01` whose second cell holds `` `a\|b` `` and whose fourth cell holds `` `x|y` `` in backticks | `readCases` gives the status from the fifth cell. The two `\|` are not cell borders. |
 
 - [ ] **Step 2.** Run. Expected: fail, module not found. If Vitest does not find tests in
   `scripts/`, add `scripts/**/*.test.ts` to `test.include` in `vite.config.ts`.
@@ -920,7 +953,8 @@ Rules:
   | `GR-10` | `novel`, limit 0, then limit 1 | The name of group `guild` is 測試公會, then 新公會. At limit 1 `guild.names` has both names, and `name-guild` has `ended: true`. |
   | `TM-01` | `novel`, limit 0, then limit 1, then `'all'` | `claim-ended` has `ended: false`, then `true`, then `true` |
   | `TM-02` | `novel`, limit 1, then limit 2, then `'all'` | `bing`'s membership is `shop` only, then `temple` only, then `temple` only. At limit 1 `member-bing-shop` has `ended: false`. |
-  | `VR-06` | `comic`, `'all'` | `claim-novel-only`, `claim-late` and `same-xin-mask` are not in `claims`. 24 claims. |
+  | `VR-06` | `comic`, `'all'` | `claim-novel-only`, `claim-late`, `same-xin-mask` and `rel-mask-ji` are not in `claims`. 24 claims. |
+  | `SP-01` | `novel`, limit 0, 1, 2, 3, then `'all'` | `claims` has 20, 24, 25, 28, then 28 items |
   | `VR-07` | `comic`, limit 0 | `ev-swap-2` is in `events` and `ev-swap-1` is not |
   | `VR-07` | `novel`, limit 1 | `ev-swap-1` is in `events` and `ev-swap-2` is not |
   | `LY-07` | any | Calling twice gives deep equal results |
@@ -1025,7 +1059,7 @@ and facts count. Being in `knownBy` does not count.
   | `SP-08` | `'all'` | `jia`–`yi` is 3 (`ev-swap-1`, `ev-swap-2`, `ev-adoption`) |
   | `SP-08` | 0 | `importance` of `jia` is 7: `rel-jia-yi`, `addr-jia-yi`, `addr-yi-jia`, `thought-jia-yi-pos`, `thought-yi-jia-neg`, `claim-mask-jia`, `member-jia-house-a`, and no event |
   | `SP-08` | `'all'` | `importance` of `jia` is 12: the 7 claims, plus `claim-late`, plus 4 events (`ev-swap-1`, `ev-swap-2`, `ev-adoption`, `ev-reveal`) |
-  | `SM-04` | `'all'` | `importance` of `mask` is 2 (`claim-mask-jia`, `same-xin-mask`). `importance` of `xin` is 1 (`same-xin-mask`). The two are not added together. |
+  | `SM-04` | `'all'` | `importance` of `mask` is 3 (`claim-mask-jia`, `same-xin-mask`, `rel-mask-ji`). `importance` of `xin` is 1 (`same-xin-mask`). The two are not added together: neither is 4. |
 
 - [ ] **Step 2.** Run, see it fail. **Step 3.** Write the code. **Step 4.** Run, see it pass.
 - [ ] **Step 5.** In `docs/edge-cases.md`, change every `planned: PR C` to `tested`. Run
@@ -1070,7 +1104,9 @@ Rules (design 4.3):
    `groupBy` is `'none'`, belong to the frame `""` (no frame is drawn for it).
 2. **Level 0.** One node: `(0, 0)`. A pair: `(-45, 0)` and `(45, 0)`, ordered by node key.
    A group anchor with n members: on a circle of radius `45 / sin(π / n)` for n ≥ 2, first
-   member at angle `-π/2`, ordered by node key.
+   member at angle `-π/2`, ordered by node key. A group anchor with 1 member: the member
+   is at `(0, 0)`. A group anchor with 0 members: the layout is empty (no positions, no
+   frames, no rings).
 3. **Sectors.** List the frames that have at least one node at level ≥ 1. Sort by frame id,
    with `""` last. Each frame's weight is the largest number of its nodes on any one ring.
    The full circle is shared in proportion to weight. The first sector starts at `-π/2`
@@ -1110,6 +1146,8 @@ playhead. Then moving the playhead does not change a node's direction.
   | `LY-11` | Hand-made snapshot: entity `a` has a membership of family `fam-2` learned at step 0 and of family `fam-1` learned at step 1. `selectVisible` at limit 1, then `groupBy: 'family'`. | `membership` of `a` is `['fam-2', 'fam-1']`. `a` is in the frame of `fam-2` and not in the frame of `fam-1`. |
   | `LY-11` | The same, but both memberships are learned at step 0 | `membership` of `a` is `['fam-1', 'fam-2']` (lower group id first). `a` is in the frame of `fam-1`. |
   | `LY-12` | Empty `levels` | Empty layout, no throw |
+  | `LY-17` | Test universe, `'all'`, anchor group `temple` (1 member, `bing`), depth 1 | `bing` is at `(0, 0)`. `yi` and `ding` are on ring 1. |
+  | `LY-18` | Test universe, limit 0, anchor group `temple` (no member yet), depth 1 | `levels` has only `temple`. The layout is empty. No throw. |
 
 - [ ] **Step 2.** Run, see it fail. **Step 3.** Write the code. **Step 4.** Run, see it pass.
 - [ ] **Step 5.** In `docs/edge-cases.md`, change every `planned: PR D` to `tested`. Run
@@ -1182,7 +1220,10 @@ export function buildElements(input: GraphInput): GraphElement[]
 Rules:
 
 1. Only nodes that have a level are drawn. A node the viewer may not see has no level, so
-   it is never drawn, not even faint. Only claims whose two ends are both drawn, and that
+   it is never drawn, not even faint. A group is drawn, as a `frame` node, only when it
+   also is a key of `layout.frames`. That is: its kind is the chosen `groupBy` kind and it
+   has a member on the map. The key `""` is not a group. A claim between two groups is
+   drawn only when both groups are drawn. Only claims whose two ends are both drawn, and that
    pass the `kinds` and `certainties` filters, are drawn. Membership claims and facts are
    never drawn as lines. A fact has no second end.
 2. **Node data:** `id` (the node key), `label` (the `zh-TW` name), `ja`, `level`, `size`
@@ -1221,7 +1262,7 @@ Rules:
    `ended: false` in `Visible`, so it counts as current.
 10. Output order: frames, then entity nodes, then edges. Each sorted by id.
 
-`style.ts` maps classes to looks (design 4.2 and the research in section 4.2):
+`style.ts` maps classes to looks (design 4.2):
 
 | Class | Look |
 |---|---|
@@ -1247,9 +1288,9 @@ task use any clear placeholder colours, as named constants at the top of `style.
   | Case ID | Case | Expected |
   |---|---|---|
   | `LN-01` | Single mode | Exactly one edge between `jia` and `yi`. Its `claimIds` has `rel-jia-yi`, both address claims and both thought claims. It has class `two-way-differs`. |
-  | `LN-01` | Single mode | 8 edges in all: `jia`–`yi`, `yi`–`bing`, `bing`–`ding`, `ding`–`wu`, `wu`–`ji`, `jia`–`ji`, `mask`–`jia`, `xin`–`mask` |
+  | `LN-01` | Single mode | 9 edges in all: `jia`–`yi`, `yi`–`bing`, `bing`–`ding`, `ding`–`wu`, `wu`–`ji`, `jia`–`ji`, `mask`–`jia`, `mask`–`ji`, `xin`–`mask` |
   | `LN-02` | Multiple mode | 3 edges between `jia` and `yi`, one per kind: `entity:jia\|entity:yi#relationship`, `...#address` and `...#thought`. Not 5. The address edge has both address claims in `claimIds`, and `count` 2. |
-  | `LN-02` | Multiple mode | 12 edges in all: `jia`–`yi` 3, `yi`–`bing` 2 (relationship, debt), `bing`–`ding` 1, `ding`–`wu` 2 (relationship, belief), `wu`–`ji` 1, `jia`–`ji` 1, `mask`–`jia` 1, `xin`–`mask` 1 |
+  | `LN-02` | Multiple mode | 13 edges in all: `jia`–`yi` 3, `yi`–`bing` 2 (relationship, debt), `bing`–`ding` 1, `ding`–`wu` 2 (relationship, belief), `wu`–`ji` 1, `jia`–`ji` 1, `mask`–`jia` 1, `mask`–`ji` 1, `xin`–`mask` 1 |
   | `LN-09` | Multiple mode | The address edge and the thought edge of `jia`–`yi` have class `two-way-differs` and no arrow class |
   | `LN-09` | Multiple mode | The belief edge of `ding`–`wu` has class `arrow-to` (`ding` -> `wu`). The debt edge of `yi`–`bing` has class `arrow-from` (`yi` -> `bing`, and `bing` is first in the pair key). A relationship edge with only mutual claims has no arrow class. |
   | `LN-03` | Either mode | No edge has a membership claim id or `fact-bing` in `claimIds`. No edge has class `kind-membership` or `kind-fact`. |
@@ -1258,12 +1299,16 @@ task use any clear placeholder colours, as named constants at the top of `style.
   | `LN-04` | Multiple mode | The relationship edge of `wu`–`ji` has class `ended`. The relationship edge of `bing`–`ding` does not. |
   | `LN-05` | Multiple mode | The relationship edge of `bing`–`ding` holds `rel-bing-ding` and `rel-private`. It does not have class `private`, because only one of the two is private. |
   | `LN-05` | Single mode | The `bing`–`ding` edge does not have class `private`. Its main claim is `rel-bing-ding`. |
+  | `LN-11` | Single mode | The `mask`–`ji` edge has class `private`. Its only claim, `rel-mask-ji`, is private. |
+  | `LN-11` | Multiple mode | The edge `entity:ji\|entity:mask#relationship` has class `private` |
+  | `LN-11` | Single mode, limit 2 | There is no `mask`–`ji` edge |
   | `SM-06` | Either mode | One edge joins `xin` and `mask`. It has the classes `kind-same-person` and `private`: its only claim is private. In multiple mode its id is `entity:mask\|entity:xin#same-person`. |
   | `LY-13` | Single mode, limit 0 | No node for `geng` and no node for `xin`. No edge has class `kind-same-person`. |
-  | `LN-06` | `kinds: ['relationship']`, multiple mode | 7 edges. Every edge has class `kind-relationship`. |
+  | `LN-06` | `kinds: ['relationship']`, multiple mode | 8 edges. Every edge has class `kind-relationship`. |
   | `LN-06` | `certainties: ['author']`, multiple mode | Exactly one edge: the relationship edge of `jia`–`ji`, with `claimIds` `['claim-late']` |
   | `LN-07` | Depth 1 | No node for `bing`, and no edge that touches `bing` |
-  | `GR-08` | `groupBy: 'family'` | A `frame` node exists for `house-a` and for `house-b` |
+  | `GR-08` | `groupBy: 'family'` | A `frame` node exists for `house-a` and for `house-b`. No `frame` node for `shop`, `guild` or `temple`, and no edge for `claim-group-group`. |
+  | `GR-08` | `groupBy: 'none'` | No `frame` node at all, and no edge for `claim-group-group` |
   | `GR-08` | `groupBy: 'company'` | `frame` nodes exist for `shop` and `guild`. `claim-group-group` gives an edge between the two frame nodes. |
   | `LY-07` | Called twice | Deep equal |
 
@@ -1526,11 +1571,12 @@ Rules for all panels:
 - [ ] **Step 3.** Check by hand with `pnpm dev`, and save a screenshot for each row:
 
   These checks are not code tests. The rows with a case ID have the status `rule only` in
-  `docs/edge-cases.md`.
+  `docs/edge-cases.md`. One exception: `SL-03` has code tests in Task 15, and this row
+  checks the same case on screen.
 
   | Case ID | Do | See |
   |---|---|---|
-  | | Open the page | `jia` in the centre, depth 2. 7 entity nodes: `jia`, `yi`, `mask`, `ji`, `bing`, `xin`, `wu`. A `same-person` line joins `xin` and `mask`. It is dashed. |
+  | | Open the page | `jia` in the centre, depth 2. 7 entity nodes: `jia`, `yi`, `mask`, `ji`, `bing`, `xin`, `wu`. A `same-person` line joins `xin` and `mask`. It is dashed. The `mask`–`ji` line is dashed too. |
   | | Set depth to 1, then all | Nodes leave and come back. With all, `ding` is added. `geng` never shows. |
   | | Double tap `bing`, depth 1 | `bing` in the centre. `jia` is gone. |
   | `PN-07` | Press the browser's back button | `jia` is the anchor again |
@@ -1611,8 +1657,9 @@ reviews every record in the PR.
   snapshot builds, and every claim has at least one source with `where` set. One more
   test, with the title start `[NM-07]`: every entity, group, claim, name, event and
   period id matches `/^(e|g|c|n|ev|pd)-\d{4}$/`.
-- [ ] **Step 8.** In `docs/edge-cases.md`, change `planned: PR G` to `tested`. Run
-  `pnpm check` and `pnpm build:snapshots`. Open
+- [ ] **Step 8.** Do this step after PR F is merged, because the screenshots need the map
+  and the panels. Start from the new `main`. In `docs/edge-cases.md`, change
+  `planned: PR G` to `tested`. Run `pnpm check` and `pnpm build:snapshots`. Open
   `http://localhost:5173/?u=bookworm` and save two screenshots: depth 2 grouped by family,
   and one line panel.
 - [ ] **Step 9.** Commit: `feat(data): add a small 小書痴的下剋上 sample`. Push. Open PR G.

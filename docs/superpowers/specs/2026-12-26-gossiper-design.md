@@ -48,7 +48,7 @@ the author and the naming style with them. It does not share code, tech or visua
 | **Claim** | One line or one fact. See 3.2. |
 | **Event** | Something that happened. Lists the entities involved and each one's role. Has in-world time. See 3.4. |
 | **Period** | A named span of in-world time. Can sit inside another period. |
-| **Source** | Where a fact comes from: publication (a novel volume, a fanbook, a web page), chapter or fanbook Q&A number, link. |
+| **Source** | Where a fact comes from: publication (a novel volume, a fanbook, a web page), chapter or fanbook Q&A number, link. A source reference on a record can also name the step of the reference version (the volume) and a chapter number. Both are optional. They allow a finer reader's limit later, for example by chapter. |
 
 Rules for all records:
 
@@ -161,8 +161,9 @@ The app computes the order:
 
 #### Time bounds
 
-"Happens from", "happens until", "used from" and "used until" are time bounds. A time bound
-is always in-world: an event, a period or a fuzzy date. It is never a volume.
+"Happens from", "happens until", "used from", "used until" and the "since" of a "known by"
+entry are time bounds. A time bound is always in-world: an event, a period or a fuzzy
+date. It is never a volume.
 
 When a viewer can see a bound:
 
@@ -217,7 +218,7 @@ Rules:
 | Empty "known by" | Means "not recorded". It does not mean "nobody" or "everybody". |
 | What the app assumes when it is empty | The record is known by the entities it involves, and by entities who share a group of kind family, company, temple or retainers with one of them at that time. The panel labels this "assumed". |
 | Only some people know | List them. A list is never widened by the assumed rule. |
-| Hidden entries | A "known by" entry is hidden from the reader while its "since" event is hidden. An entry with no "since" is visible with its record. |
+| Hidden entries | A "known by" entry is hidden from the reader while its "since" is hidden. "Since" is a time bound, so the rule of 3.4 holds: an event must be visible, and a period or a date uses its own "reader learns at" or the record's. An entry with no "since" is visible with its record. |
 | Unclear order | For a character viewer: when the in-world order of the "since" event and the playhead is unclear, the character does not know yet. |
 
 The reader is treated as one more knower. "Reader learns at" means: the reader knows this
@@ -263,9 +264,9 @@ The map is always drawn from a point of view. The default viewer is the reader.
 
 | Viewer | What it knows | Its time axis |
 |---|---|---|
-| The reader (default) | Everything up to the reader's limit, in one chosen version | Volume position |
-| The reader with no limit ("show everything") | Everything in one chosen version | Volume position. The playhead works as usual. |
-| An entity (later) | What that entity knows and believes at the playhead | In-world time |
+| The reader (default) | Everything up to the reader's limit, in one chosen version | Reading order or in-world order (the switch in 4.4) |
+| The reader with no limit ("show everything") | Everything in one chosen version | The same switch. The playhead works as usual. |
+| An entity (later) | What that entity knows and believes at the playhead | The same switch exists for an entity viewer later. What the entity knows at the playhead is always worked out in in-world time. |
 
 "Show everything" is not a separate kind of viewer. It is the reader with the limit taken
 away.
@@ -294,7 +295,7 @@ where it stands in each version.
 |---|---|
 | Name | For example light novel, manga, anime season 1 |
 | Progress steps | This version's own steps: parts and volumes, or episodes |
-| Reference | Exactly one version per universe is the reference version. It is fixed when the universe is created and never changes. Step tables point to it. Every record that applies to it must have a "reader learns at" in it. |
+| Reference | Exactly one version per universe is the reference version. It is fixed when the universe is created and never changes. Step tables point to it. Every claim, event, name, entity and group that applies to it must have a "reader learns at" in it. One that does not apply to it must have a "reader learns at" in every version it applies to. |
 | Default | Exactly one version per universe is the default version. It is what a new visitor sees first. The owner can change it at any time in the admin page. |
 
 Reference and default are two roles. One version can have both. For 小書痴的下剋上 both are
@@ -302,9 +303,13 @@ the light novel.
 
 #### Version info on a record
 
-Claims, events, names, order links and "known by" entries all carry version info. A
-membership is a claim, so it is covered. Entities and groups carry it too: it says at
-which step the reader learns that they exist.
+Claims, events, names, entities and groups carry all the version info below. A membership
+is a claim, so it is covered. For an entity or a group, "reader learns at" says at which
+step the reader learns that it exists.
+
+Order links and "known by" entries carry only "applies to". They have no "reader learns
+at" of their own. An order link is hidden through its two events (3.4). A "known by" entry
+is hidden through its "since" (3.6).
 
 | Field | Meaning |
 |---|---|
@@ -320,12 +325,19 @@ conflicts inside one version only.
 
 Writing a position by hand for every record in every version is too much work. So:
 
-- Each version that is not the reference version can have a **step table** that says which
-  step of the reference version each of its steps equals. It is a tool for filling in
-  values, not a link between versions. Changing the default version does not change any
-  step table, because step tables point only to the reference version.
+- Each version that is not the reference version has a **step table** that says which
+  step of the reference version each of its steps equals. Every step has an entry. It is
+  a tool for filling in values, not a link between versions. Changing the default version
+  does not change any step table, because step tables point only to the reference version.
 - A record's position in a version comes from the step table, unless the record has its
   own value for that version. A record with a changed order gets its own value.
+- The step table is read on the safe side. Several steps of a version can equal one
+  reference step, for example 5 episodes for one volume. Then a record learned at that
+  reference step is placed at the **last** of those steps. So a fact from the volume is
+  never shown after episode 1 by mistake. A record that the version shows earlier gets its
+  own value.
+- If no step equals the record's reference step, the record is placed at the first step
+  that equals a later reference step. If there is none, the record is not in that version.
 - The publish function writes the final position for every record in every version into
   the snapshot. The front end never reads the step table.
 - The admin page shows whether a position comes from the step table or was set by hand.
@@ -384,7 +396,9 @@ Certainty and "known by" already exist. The model does not need a redesign.
   dashed when its main claim is.
 - **Group frames:** the "group by" selector picks which kind of group draws the frames,
   because an entity belongs to several groups at once.
-- **Group lines:** claims between groups are drawn between frames.
+- **Group lines:** claims between groups are drawn between frames. A group has a frame
+  only when its kind is the kind chosen in "group by". So a claim between two groups is
+  drawn only when both groups have a frame.
 
 ### 4.3 Anchored layout
 
@@ -563,8 +577,10 @@ Rules for agents:
 - When the reader or a character takes two faces for different people, propose two
   entities and a `same-person` claim. Never propose one entity for them.
 - A claim, event, name or order link without a source or a certainty label is rejected by
-  the ingest function. So is a record that applies to the reference version and has no
-  "reader learns at" position in it.
+  the ingest function.
+- A claim, event, name, entity or group that applies to the reference version and has no
+  "reader learns at" position in it is rejected too. This rule does not apply to order
+  links and "known by" entries. They have no "reader learns at" (see 3.7).
 
 ### 6.2 Sources
 
@@ -679,3 +695,9 @@ point-of-view mode first.
 - The publisher's guidelines for fan works of each universe.
 - Which AI providers allow calls directly from a browser, and how.
 - How fan communities for the universe feel about AI-written stories.
+
+## 11. Open questions
+
+| Question | Must be decided before |
+|---|---|
+| How a change to an approved record is stored: as a new record, or as a new revision of the old record. | Step 5 (admin) |
