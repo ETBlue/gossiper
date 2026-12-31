@@ -80,7 +80,7 @@ level and is not drawn.
 
 - The timeline control, the playhead, in-world ordering (step 3). The "I have read up to"
   control and the spoiler notice are in this plan (Task 16).
-- Names changing with the playhead (step 3). The map shows the latest name the viewer knows.
+- Names changing with the playhead (step 3). The map shows the name chosen by Task 8, rule 6.
 - In-world time per version
 - The "known by" list in panels, with the "assumed" label for an empty "known by" (step 3)
 - Frames by in-world joining order (step 3). Until then a frame follows the membership the
@@ -1198,8 +1198,9 @@ Rules (design 4.3):
 5. **Radius.** Ring L starts at `L × RING_GAP`. If any two neighbours on the ring would be
    closer than `MIN_NODE_GAP`, raise the radius until they are not. A ring is never less
    than `RING_GAP` beyond the ring before it. Ring 1 is at least the level 0 radius plus
-   `RING_GAP`. The level 0 radius is 0 for one node, 45 for a pair, and the circle radius
-   of rule 2 for a group anchor. So a large anchor group pushes ring 1 outward.
+   `RING_GAP`. The level 0 radius is 0 for one node, 45 for a pair, 0 for a group anchor
+   with 0 or 1 member, and the circle radius of rule 2 for a group anchor with 2 or more
+   members. So a large anchor group pushes ring 1 outward.
 6. **No random part.** The same input gives the same output. In this plan the inputs of
    the whole map are: anchor, depth, group by, version, the reader's limit and line mode.
    Step 3 adds the playhead.
@@ -1221,16 +1222,17 @@ playhead. Then moving the playhead does not change a node's direction.
   | `LY-06` | Anchor `jia`, depth `'all'`, `groupBy: 'none'` | `jia` at `(0, 0)`. Every other node's distance from the centre equals `rings.get(level)`, within 0.001. 8 positions: `geng` has no level, so it has no position. |
   | `LY-06` | The same | No two nodes are closer than `MIN_NODE_GAP - 0.001` |
   | `LY-07` | The same, called twice | Deep equal |
-  | `LY-08` | `groupBy: 'family'` | For any two frames, their angle ranges on each ring do not overlap. Check by sorting ring nodes by angle and expecting each frame's nodes to be next to each other. Frame `house-a` holds `jia` and `yi`. Frame `house-b` holds `ding` and `wu`. |
+  | `LY-08` | Hand-made: anchor `a`. Families `fam-1` (members `b1`, `b2`) and `fam-2` (members `c1`, `c2`). All four are at level 1. `groupBy: 'family'`. | Sort the 4 nodes of ring 1 by angle. The two nodes of `fam-1` are next to each other, and so are the two of `fam-2`. The angle range of `fam-1` and the angle range of `fam-2` do not overlap. |
+  | `LY-08` | Test universe, `groupBy: 'family'` | Frame `house-a` holds `jia` and `yi`. Frame `house-b` holds `ding` and `wu`. |
   | `LY-08` | `groupBy: 'family'` | A node keeps the same angle (within 0.001) whether depth is 2 or 3, when no new frame appears between the two. Build a small hand-made case for this. |
   | `LY-09` | Pair anchor | The two nodes are at `(-45, 0)` and `(45, 0)` |
-  | `LY-09` | Group anchor with 3 members (hand-made) | The three are at the same distance from the centre, and at least `MIN_NODE_GAP` apart |
+  | `LY-09` | Group anchor with 3 members (hand-made) | The three are at the same distance from the centre, and at least `MIN_NODE_GAP - 0.001` apart |
   | `LY-10` | 40 hand-made nodes on ring 1 | `rings.get(1) > RING_GAP`, and `rings.get(2) - rings.get(1) >= RING_GAP` |
   | `LY-20` | Hand-made: a group anchor with 12 members, and 1 node at level 1 | The 12 members are on a circle of radius `45 / sin(π / 12)` (about 173.9). `rings.get(1)` is at least that radius plus `RING_GAP` (about 353.9). |
   | `LY-11` | Hand-made snapshot: entity `a` has a membership of family `fam-2` learned at step 0 and of family `fam-1` learned at step 1. `selectVisible` at limit 1, then `groupBy: 'family'`. | `membership` of `a` is `['fam-2', 'fam-1']`. `a` is in the frame of `fam-2` and not in the frame of `fam-1`. |
   | `LY-11` | The same, but both memberships are learned at step 0 | `membership` of `a` is `['fam-1', 'fam-2']` (lower group id first). `a` is in the frame of `fam-1`. |
   | `LY-12` | Empty `levels` | Empty layout, no throw |
-  | `LY-17` | Test universe, `'all'`, anchor group `temple` (1 member, `bing`), depth 1 | `bing` is at `(0, 0)`. `yi` and `ding` are on ring 1. With `groupBy: 'none'`, `frames` still has the key `temple`, holding `bing`. |
+  | `LY-17` | Test universe, `'all'`, anchor group `temple` (1 member, `bing`), depth 1 | `bing` is at `(0, 0)`. `yi` and `ding` are on ring 1. `rings.get(1)` equals `RING_GAP` (180): one member gives a level 0 radius of 0. With `groupBy: 'none'`, `frames` still has the key `temple`, holding `bing`. |
   | `LY-18` | Test universe, limit 0, anchor group `temple` (no member yet), depth 1, `groupBy: 'none'`, then `groupBy: 'family'` | `levels` has only `temple`. Both times `frames` has exactly one key, `temple`, with an empty list. `positions` and `rings` are empty. No throw. |
 
 - [ ] **Step 2.** Run, see it fail. **Step 3.** Write the code. **Step 4.** Run, see it pass.
@@ -1375,7 +1377,8 @@ Rules:
 11. **Selected.** `input.selected` is a node key, a pair key, or a pair key plus `#` and a
     kind. In single mode an edge has class `selected` when its pair key is the pair key
     part of `selected`. In multiple mode an edge has it when its `id` equals `selected`,
-    or when `selected` is the bare pair key of its pair. A `selected` value that names
+    or when `selected` is the bare pair key of its pair. An entity node or a `frame`
+    node that is drawn has class `selected` when its node key equals `selected`. A `selected` value that names
     a node or a pair that is not drawn changes nothing: the result is deep equal to the
     result with no `selected`. So selecting a visible entity that is not on the map does
     not change or highlight the map (design 4.2).
@@ -1447,6 +1450,7 @@ task use any clear placeholder colours, as named constants at the top of `style.
   | `LY-22` | Limit `'all'`, anchor group `temple` | The frame of `temple` does not have the class `empty` |
   | `LY-23` | Limit 1, anchor `jia`, depth `'all'`, single mode. `selected` is `entity:geng` (no level), then `entity:ji` (every tie ended), then `entity:ji\|entity:wu`. | Each result is deep equal to the result with no `selected`. No element has the class `selected`. No node for `geng` or `ji`. |
   | `LY-23` | Limit `'all'`, anchor `jia`, depth 1. `selected` is `entity:bing` (past the depth). | Deep equal to the result with no `selected` |
+  | `LY-23` | Limit `'all'`, anchor `jia`, depth `'all'`. `selected` is `entity:yi` (drawn). Then `groupBy: 'family'` and `selected` is `group:house-b`. | First: the node of `yi` has the class `selected`, and no other element has it. Then: the frame of `house-b` has it, and no other element has it. |
   | `GR-08` | `groupBy: 'company'` | `frame` nodes exist for `shop` and `guild`. `claim-group-group` gives an edge between the two frame nodes. |
   | `LY-07` | Called twice | Deep equal |
 
@@ -1729,7 +1733,7 @@ shows the same label.
 | Panel | Content, top to bottom |
 |---|---|
 | `NodePanel` | Name in TW Mandarin and Japanese. Other visible names of this entity (the `names` list without the current one). Groups. A **facts** block with the entity's claims of kind `fact`. Then claims grouped by the other node, each group a button that selects that pair. |
-| `LinePanel` | Both names. Then one block per claim kind, in `KIND_ORDER` (same-person, relationship, debt, address, thought, belief, other). A kind with no claim has no block. The heading of a kind block shows the kind and one count: every visible claim of that kind for the pair, current and ended, in all directions. For example "address: 2". Under the heading the claims are split by direction into up to three parts, in this order: **mutual**, **A toward B**, **B toward A**. A part with no claim is not shown. A direction part has no count. Then the events both take part in, in snapshot order. |
+| `LinePanel` | Both names. Then one block per claim kind, in `KIND_ORDER` (same-person, relationship, debt, address, thought, belief, other). A kind with no claim has no block. The heading of a kind block shows the kind and one count: every visible claim of that kind for the pair, current and ended, in all directions. For example "address: 2". Under the heading the claims are split by direction into up to three parts, in this order: **mutual**, **A toward B**, **B toward A**. A is the first node of the pair key. A part with no claim is not shown. A direction part has no count. Then the events both take part in, in snapshot order. |
 | `GroupPanel` | Name and kind. Other visible names of the group. Members (from `membership`), each a button that selects the member. Claims of the group. Events of the group. |
 
 Rules for all panels:

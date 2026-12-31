@@ -167,7 +167,7 @@ The app computes the order:
 #### Reading order is never in-world time
 
 Authors often mix timelines. So the place of an event in the books says nothing about
-when it happened inside the story. The app never uses reading order as in-world time.
+when it happened inside the story. The app never uses reading order as in-world time. Two temporary rules of 4.3 use "reader learns at" until step 3, because there is no playhead yet: the current name, and the frame of an entity in two groups of the same kind (the membership the reader learned first). Step 3 replaces both with in-world rules.
 
 | Rule | Detail |
 |---|---|
@@ -492,7 +492,7 @@ Certainty and "known by" already exist. The model does not need a redesign.
 | Direction shows group | Each group has a sector. Members stay together. |
 | Direction does not follow the playhead | Sectors are computed from everything inside the reader's limit, not from one moment. So moving the playhead does not change a node's direction. |
 | What can change a direction | A change of one of these: anchor, depth, "group by", version, the reader's limit. |
-| An entity in two groups of the same kind | It uses one group for its frame. Until step 3: the group whose membership the reader learned first (the lower "reader learns at"; on a tie the lower group id). From step 3: the group it joined first in in-world order. |
+| An entity in two groups of the same kind | It uses one group for its frame. Until step 3 (a temporary rule, because there is no playhead yet): the group whose membership the reader learned first (the lower "reader learns at"; on a tie the lower group id). From step 3: the group it joined first in in-world order. |
 | The current name of an entity or a group | Until step 3 (a temporary rule, because there is no playhead yet): among the main names the viewer may see, the ones that have not ended come first, and then the name with the highest "reader learns at" is used. From step 3: the main name that is valid at the in-world playhead (see 3.3). |
 | Distance can change over time | An entity moves inward or outward when its level changes. |
 | A tie ends | An ended tie does not count for the level. So the entity moves outward, to the level that its other ties give. |
@@ -753,7 +753,7 @@ Rejection reasons are saved and given to agents in later runs.
 | 5. Admin | Database tables and access rules, login, queue, edit, approve, reject, conflicts | Records can be managed by hand |
 | 6. Ingest and publish | The ingest script (`checkDraft`, then write to the database as proposed), the publish script (`buildSnapshot`, then commit the snapshot file), and the preview in the admin page (list view and map view) | Agent proposals can be received and published |
 | 7. Collection | Agent instructions and the four runs | 第一部 and 第二部 are filled |
-| 8. Polish | Small screens, list view, speed, accessibility, text review | The link can be shared |
+| 8. Polish | Small screens, list view, folding crowded groups, speed, accessibility, text review | The link can be shared |
 
 The map is built on hand-written data first. If the model cannot show something well,
 this is found before agents collect many records in the wrong shape.
