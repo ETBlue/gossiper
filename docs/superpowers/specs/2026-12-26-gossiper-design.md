@@ -30,7 +30,7 @@ the author and the naming style with them. It does not share code, tech or visua
 | Progress steps | Steps belong to a version. For the light novel they are part and volume. |
 | Versions | No parent and no branch. Each record says where it stands in each version. A universe has one reference version, fixed when the universe is created, and one default version, which the owner can change at any time. For the first data set both are the light novel. See 3.7. |
 | Time | Two axes: volume position and in-world time. |
-| Hosting | Supabase (Postgres, login, access rules, functions) and a static React front end. Visitors read a published snapshot. |
+| Hosting | Supabase (Postgres, login, access rules) and a static React front end. No server functions: proposals get in, and snapshots get out, through scripts on the owner's machine. Visitors read a published snapshot. |
 | First data scope | 第一部 and 第二部, core cast of about 40 to 60 characters. About 10 key pairs get full depth. Other pairs get light data. |
 | Graph drawing | A 2D map is the main view. A 3D time-axis view is tested after the time features work. |
 | Layout | Anchored: the reader picks an anchor, which sits at the centre and never moves over time. |
@@ -42,7 +42,7 @@ the author and the naming style with them. It does not share code, tech or visua
 | Record | What it holds |
 |---|---|
 | **Universe** | One story world and everything told in it, in every version (web novel, light novel, manga, anime). Shown as 作品 in the interface. It holds its versions (see 3.7) and the in-world calendar. For real-world gossip later, a universe is one area of the real world. |
-| **Entity** | A character, and later a real person. Has one permanent ID. Short description, image. An entity is always one node. When two entities are the same person, a `same-person` claim links them. See 3.6. |
+| **Entity** | A character, and later a real person. Has one permanent ID. Short description, image. An entity is always one node. When two entities are the same person, a `same-person` claim links them. See 3.6. An entity stores no "reader learns at" and no "applies to". Both are computed from its names. See 3.7. An entity has no in-world time of its own. |
 | **Name** | A name of an entity or a group. See 3.3. |
 | **Group** | Something entities belong to. Has a kind (family, company, temple, duchy, noble rank, retainer group and so on) and an optional parent group. It has no plain name field. Its names are Name records, so a group has names over time as an entity does. |
 | **Claim** | One line or one fact. See 3.2. |
@@ -69,7 +69,7 @@ about A alone and has no B.
 | Field | Meaning |
 |---|---|
 | From, toward | Entity to entity, entity to group, group to group, or one entity alone for a `fact`. |
-| Direction | One-way or mutual. |
+| Direction | One-way or mutual. The kind decides it. Only `relationship` and `other` store this field. Address, thought, debt and belief are always one-way. `same-person` is always mutual. A membership goes from entity to group. A fact has none. A feeling that both sides have is two claims, one each way. The map then marks the pair "two ways, different". |
 | Kind | From an open list (below). A new kind is a new row, not a code change. |
 | Sub-type | For relationships: family, romance, employment, loyalty, rivalry and so on. Sets line colour. |
 | Content | A short label for the map and a longer note for the panel. TW Mandarin. The Japanese original is stored for every form of address, and for other text when the translation loses meaning. |
@@ -231,7 +231,8 @@ Rules:
 | Rule | Detail |
 |---|---|
 | A group knower | Means the members of the group at that time. A new member learns it on joining. |
-| Empty "known by" | Means "not recorded". It does not mean "nobody" or "everybody". |
+| Empty "known by" | Means "not recorded". It does not mean "nobody" or "everybody". This is the normal state of an ordinary claim. |
+| When "known by" is recorded | Only where the story treats it as important: a secret, a lie, a reveal, a mistaken identity. For an ordinary claim nobody searches for it. The assumed rule covers it. |
 | What the app assumes when it is empty | The record is known by the entities it involves, and by entities who share a group of kind family, company, temple or retainers with one of them at that time. The panel labels this "assumed". |
 | Only some people know | List them. A list is never widened by the assumed rule. |
 | Hidden entries | A "known by" entry is hidden from the reader while its "since" is hidden. "Since" is a time bound, so the rule of 3.4 holds: an event must be visible, and a period or a date uses its own "reader learns at" or the record's. An entry with no "since" is visible with its record. |
@@ -298,6 +299,9 @@ if the viewer knows that claim. The reader's limit still applies on top. The mod
 this from the start, so that agents collect the right data. The view itself is built after
 the first data set exists.
 
+Most claims are ordinary and have an empty "known by". For these, point-of-view mode uses
+the assumed rule. It uses a written list only where one exists.
+
 ### 3.7 Versions
 
 A universe can be told in several versions: web novel, light novel, manga, anime. Versions
@@ -311,7 +315,7 @@ where it stands in each version.
 |---|---|
 | Name | For example light novel, manga, anime season 1 |
 | Progress steps | This version's own steps: parts and volumes, or episodes |
-| Reference | Exactly one version per universe is the reference version. It is fixed when the universe is created and never changes. Step tables point to it. Every claim, event, name, entity and group that applies to it must have a "reader learns at" in it. One that does not apply to it must have a "reader learns at" in every version it applies to. |
+| Reference | Exactly one version per universe is the reference version. It is fixed when the universe is created and never changes. Step tables point to it. Every claim, event and name that applies to it must have a "reader learns at" in it. One that does not apply to it must have a "reader learns at" in every version it applies to. |
 | Default | Exactly one version per universe is the default version. It is what a new visitor sees first. The owner can change it at any time in the admin page. |
 
 Reference and default are two roles. One version can have both. For 小書痴的下剋上 both are
@@ -319,9 +323,18 @@ the light novel.
 
 #### Version info on a record
 
-Claims, events, names, entities and groups carry all the version info below. A membership
-is a claim, so it is covered. For an entity or a group, "reader learns at" says at which
-step the reader learns that it exists.
+Claims, events and names carry all the version info below. A membership is a claim, so it
+is covered.
+
+Entities and groups store no version info. It is computed from their names:
+
+| Value | How it is computed |
+|---|---|
+| Reader learns at, per version | The earliest position where one of its names is learned in that version |
+| Applies to | Every version where at least one of its names applies |
+
+So an entity or a group must have at least one name. The snapshot may hold the computed
+values.
 
 Order links and "known by" entries carry only "applies to". They have no "reader learns
 at" of their own. An order link is hidden through its two events (3.4). A "known by" entry
@@ -354,7 +367,7 @@ Writing a position by hand for every record in every version is too much work. S
   own value.
 - If no step equals the record's reference step, the record is placed at the first step
   that equals a later reference step. If there is none, the record is not in that version.
-- The publish function writes the final position for every record in every version into
+- The publish script writes the final position for every record in every version into
   the snapshot. The front end never reads the step table.
 - The admin page shows whether a position comes from the step table or was set by hand.
   It has bulk actions, for example "mark every record after this step as light novel
@@ -383,7 +396,7 @@ Certainty and "known by" already exist. The model does not need a redesign.
 | Area | Content |
 |---|---|
 | Centre | The graph. Nodes inside group frames. |
-| Top bar | Universe title, search, filters for claim kind and certainty, "group by" selector, line mode switch, and a legend of the line colours. |
+| Top bar | Universe title, search, the "I have read up to" selector, filters for claim kind and certainty, "group by" selector, line mode switch, and a legend of the line colours. |
 | Bottom | Timeline control, with a switch between volume order and in-world order. |
 | Right panel | Opens for a selected node, line or group. On small screens it is a sheet from the bottom. |
 
@@ -492,7 +505,10 @@ Shared links:
 
 Two settings, shown as separate things:
 
-- **Reader's limit:** "I have read up to". Nothing after it is shown anywhere.
+- **Reader's limit:** "I have read up to". Nothing after it is shown anywhere. It is a
+  selector in the top bar: the steps of the chosen version, plus "everything". It is
+  built in step 2, before the timeline. The limit is kept on the reader's device. It is
+  never part of a page address or a shared link.
 - **Playhead:** "show the map at this moment". It moves anywhere inside the limit.
 
 The switch between volume order and in-world order changes what the playhead moves along.
@@ -551,28 +567,42 @@ it or drop it. The first version does not depend on it.
 ## 5. Architecture
 
 ```
- AI agents ──(API key)──►  Ingest function ──►┐
-                                              │   Postgres database
- Owner ──(login)──► Admin page ──────────────►│
-                                              ▼
-                                      Publish function
-                                              │
-                                              ▼
-                               Snapshot file per universe (JSON)
-                                              │
- Visitors ──► Static front end (React) ◄──────┘
+ AI agents ──► draft files ──► Ingest script ──(checkDraft)──►┐
+              (owner's machine)                               │   Postgres database
+ Owner ──(login)──► Admin page ──────────────────────────────►│
+                                                              ▼
+                                        Publish script (owner's machine, buildSnapshot)
+                                                              │
+                                                              ▼
+                               Snapshot file per universe (JSON), committed to the repo
+                                                              │
+ Visitors ──► Static front end (React) ◄──────────────────────┘
 ```
 
 | Part | Detail |
 |---|---|
-| Database | Postgres on Supabase. Every record has a status. |
+| Database | Postgres on Supabase. It holds the records, their review status and their history. Every record has a status. |
 | Login | Supabase Auth. One account. |
 | Access rules | Row Level Security. Only the owner's account can change or approve records. |
-| Ingest function | The only way in for agents. Checks the API key and the record shape. Saves as *proposed*. |
-| Publish function | Builds a JSON snapshot of approved records per universe. Keeps numbered releases. Can also build a draft snapshot for preview. |
+| Admin page | Works from any computer with the owner's login: review, edit, approve, preview. |
+| Ingest script | A script on the owner's machine. It is the only way in for agent proposals. It runs `checkDraft` on what the agents wrote, and writes the records to the database as *proposed*. There is no ingest server function, and the server handles no agent API key. |
+| Publish script | A script on the owner's machine. It reads the approved records, runs `buildSnapshot`, and commits the snapshot file into the repo. The static host then serves it. |
+| Releases | The git history of the snapshot file is the list of releases. Restore is a git revert. There is no release storage and no restore feature in the app. |
+| Preview | The admin page builds a draft snapshot in the browser, with the same `buildSnapshot`. No server function is needed. |
 | Front end | React, TypeScript, Vite, on a static host. Loads the snapshot once. Filters in the browser. |
 | 2D graph | Cytoscape.js with positions computed by the app. To be confirmed by a small test at the start of step 2. |
 | 3D view | Custom three.js, using the same position function. |
+
+Scripts in place of server functions have two costs:
+
+| Cost | Detail |
+|---|---|
+| Publish is a command, not a button | The owner runs the publish script in a terminal. |
+| Publishing from a second computer needs a setup | That computer needs the repo and the database key. Review and editing need no setup: they work from any computer. |
+
+A later move to server functions is small. The scripts only call `buildSnapshot` and
+`checkDraft`, and a server function can call the same two. This matters if other people
+may create maps later.
 
 Notes:
 
@@ -604,8 +634,11 @@ Notes:
     But the snapshot must then be served from the static host, not from Supabase file
     storage, so that it stays reachable while the project is paused. Whether a paused
     project still serves stored files was not checked.
-  - There are no automatic backups. The publish function must also save a full export of
-    the data, and the numbered releases are kept outside Supabase.
+  - There are no automatic backups of the database. So the owner must save a full export
+    of the data from time to time, outside Supabase. The publish script is a good moment
+    for it. The published snapshots need no backup: they are in the git history.
+  - The design uses no server functions. So the limit on Edge Function invocations does
+    not matter.
   - Not found on the pages: what counts as activity for pausing, and what happens when a
     Free limit is passed.
 
@@ -632,15 +665,20 @@ Rules for agents:
   not state as `estimated`. Leave an event undated only when the context gives nothing.
   The check run and the owner's review look at estimated times as they look at any
   other claim.
-- For the key pairs, record who knows each claim and since when. Leave "known by" empty when
-  the source does not say. Empty means "not recorded". Do not guess.
+- Record "known by" only where the story treats it as important: a secret, a lie, a
+  reveal, a mistaken identity. Then record who knows it and since when. For an ordinary
+  claim, do not search for it. Leave "known by" empty. Empty means "not recorded", and the
+  assumed rule covers it (3.6). Do not guess.
 - When the reader or a character takes two faces for different people, propose two
   entities and a `same-person` claim. Never propose one entity for them.
 - A claim, event, name or order link without a source or a certainty label is rejected by
-  the ingest function.
-- A claim, event, name, entity or group that applies to the reference version and has no
-  "reader learns at" position in it is rejected too. This rule does not apply to order
-  links and "known by" entries. They have no "reader learns at" (see 3.7).
+  the ingest script.
+- A claim, event or name that applies to the reference version and has no "reader learns
+  at" position in it is rejected too. This rule does not apply to order links and "known
+  by" entries. They have no "reader learns at" (see 3.7). It does not apply to entities
+  and groups either. Their values are computed from their names.
+- An entity or a group with no name is rejected.
+- A direction on a claim kind that does not store one is rejected (3.2).
 
 ### 6.2 Sources
 
@@ -662,9 +700,9 @@ No TW Mandarin fan wiki was found.
 | Actions | Approve, edit then approve, reject with a reason, join with a duplicate record of the same fact. Two entities are never joined into one. |
 | Bulk approve | For low-risk records |
 | Conflict list | Time order conflicts and records that disagree |
-| Preview | Opens the real map with a draft snapshot, behind login, with a clear banner. A switch chooses approved only, or approved plus proposed. New, changed and removed items are marked and listed. The reader's limit can be set to any volume to check spoilers. |
-| Publish | Rebuilds the public snapshot and shows a summary of changes |
-| Restore | Brings back an earlier numbered release |
+| Preview | Behind login, with a draft snapshot. A switch chooses approved only, or approved plus proposed. A second switch chooses the view. **List view:** the new, changed and removed items, each with its old and new values. **Map view:** the real map with the draft snapshot and a clear banner. The map has no change marks. Clicking a row of the list opens the map view with that item selected. The reader's limit can be set to any step to check spoilers. |
+| Publish | Not a button in the admin page. The owner runs the publish script. It rebuilds the public snapshot, prints a summary of changes, and commits the file. |
+| Restore | Not a feature of the admin page. An earlier release is brought back with a git revert of the snapshot file. |
 | Default version | Sets which version a new visitor sees first. The reference version cannot be changed here. |
 
 Rejection reasons are saved and given to agents in later runs.
@@ -673,13 +711,13 @@ Rejection reasons are saved and given to agents in later runs.
 
 | Step | What is built | Result |
 |---|---|---|
-| 1. Model and sample data | The model as types and validation, the snapshot builder, a made-up test universe that covers every hard case, and a small 小書痴的下剋上 sample of about 10 characters | The model is proven on the hard cases: a name change, a fact that one character learns later, a false belief whose truth the reader learns later, two entities with a `same-person` link, a group change, an undated event, an event whose order differs between two versions, a relationship whose end the reader learns later |
-| 2. Map, read-only | Graph, frames, anchor and depth, line modes, panels | The sample data can be explored |
-| 3. Time | Both timelines, reader's limit, playhead, spoiler notice, names over time, the "known by" list in panels with the "assumed" label, frames by in-world joining order | The map changes over the story |
+| 1. Model and sample data | The model as types and validation, the snapshot builder, a made-up test universe that covers every hard case, and a small 小書痴的下剋上 sample of about 10 characters. In the sample, one key pair is collected the way step 7 will collect, as a trial. The trial shows the review cost and the source quality before the admin page is designed. | The model is proven on the hard cases: a name change, a fact that one character learns later, a false belief whose truth the reader learns later, two entities with a `same-person` link, a group change, an undated event, an event whose order differs between two versions, a relationship whose end the reader learns later |
+| 2. Map, read-only | Graph, frames, anchor and depth, line modes, panels, the "I have read up to" control with the spoiler notice | The sample data can be explored |
+| 3. Time | Both timelines, playhead, names over time, the "known by" list in panels with the "assumed" label, frames by in-world joining order | The map changes over the story |
 | 3b. Time-axis test | A small 3D test with the sample data | The owner decides whether to continue it |
 | 4. Profile page | Full page with small graph and forms of address table | One character can be read in depth |
 | 5. Admin | Database tables and access rules, login, queue, edit, approve, reject, conflicts | Records can be managed by hand |
-| 6. Ingest and publish | Agent API, validation, snapshot, preview, numbered releases | Agent proposals can be received and published |
+| 6. Ingest and publish | The ingest script (`checkDraft`, then write to the database as proposed), the publish script (`buildSnapshot`, then commit the snapshot file), and the preview in the admin page (list view and map view) | Agent proposals can be received and published |
 | 7. Collection | Agent instructions and the four runs | 第一部 and 第二部 are filled |
 | 8. Polish | Small screens, list view, speed, accessibility, text review | The link can be shared |
 
@@ -702,7 +740,10 @@ has an ID, one concrete example, the expected result and a status.
   cases in the same commit.
 - A new edge case gets a row in the file in the same commit as its test. The test's title
   starts with the case ID in square brackets, for example `[SP-03]`.
-- `pnpm check:cases` fails when a case with status `tested` has no test, or when a test
+- The script writes the status `tested`. `pnpm check:cases --write` finds the IDs in the
+  test titles and sets `tested` for each one. Every other status is written by hand.
+- `pnpm check:cases` without `--write` runs in CI. It fails when a test has an ID that is
+  not `tested` in the file, when a case with status `tested` has no test, or when a test
   uses an ID that is not in the file.
 - A regression review runs `pnpm check:cases`, then reads the cases with status
   `rule only` by hand against the app.
@@ -714,7 +755,11 @@ has an ID, one concrete example, the expected result and a status.
 - Point-of-view mode (the data model supports it from the start, see 3.6)
 - Fan stories from a point of view (see section 10)
 - The version selector and the compare view (the data model has versions from the start, see 3.7)
+- Server functions for ingest and publish, a publish button, and release storage with a
+  restore feature (scripts and git do this work, see section 5)
 - One snapshot per progress step
+- Change marks on the map in the admin preview (the first preview has a list view and a
+  plain map view)
 - English
 - Other universes and real-world data
 

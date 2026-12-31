@@ -58,7 +58,6 @@ Pass these down in every subagent brief.
 |---|---|---|
 | In-world time can differ per version (3.7) | In-world time per version is not in this plan. Each record has one value for all versions. | No sample data needs it yet. It is added when a second version has data that needs it. |
 | A shared link stores universe, anchor, depth, line mode, "group by", version, time mode and playhead (4.3) | The address stores universe, anchor, depth, line mode and "group by". It also stores the two filters and the selected item. Version, time mode and playhead are added with their controls. | The version selector and the playhead are not in this plan. |
-| A shared link never stores the reader's limit (4.3) | The address has `l`, a reader's limit. It is a test tool only. Step 3 removes it. | Until step 3 there is no other way to check spoiler hiding by hand. |
 | A panel shows the "known by" list, with the label "assumed" when the list is empty (3.6, 4.5) | Panels show only a "private" mark. The list and the "assumed" label are not in this plan. They are built in step 3. | The assumed rule needs "at that time", so it needs the time ordering. |
 | A new claim kind is a new row, not a code change (3.2) | The lists of claim kinds, group kinds and relationship types are `z.enum` lists in code. A new kind is a code change. | There is no database and no admin page until step 5. Until then the lists live in code. |
 | Panels have a switch "at this moment" or "everything up to my limit" (4.5) | No switch. Panels list current items first and ended items folded below. | The switch needs the playhead (step 3). |
@@ -74,7 +73,8 @@ when the reader has learned its end. Ended claims are grey.
 
 ## Not in this plan
 
-- The timeline control, the playhead, in-world ordering, the spoiler notice (step 3)
+- The timeline control, the playhead, in-world ordering (step 3). The "I have read up to"
+  control and the spoiler notice are in this plan (Task 16).
 - Names changing with the playhead (step 3). The map shows the latest name the viewer knows.
 - In-world time per version
 - The "known by" list in panels, with the "assumed" label for an empty "known by" (step 3)
@@ -96,7 +96,7 @@ when the reader has learned its end. Ended claims are grey.
 | D | Layout | 11 |
 | E | Cytoscape test and the map | 12 to 14 |
 | F | Controls and panels | 15 to 18 |
-| G | 小書痴的下剋上 sample data | 19 |
+| G | 小書痴的下剋上 sample data, and a trial of real collection for one pair | 19 |
 
 Each PR goes into `main`. Each starts from `main` after the one before it is merged. One
 exception: the data of PR G needs only PR B, so it can be written beside PR E and PR F.
@@ -114,6 +114,7 @@ data/
   test-universe/index.ts           made-up data, covers every hard case
   bookworm/index.ts                小書痴的下剋上 sample, about 10 characters
   bookworm/TO-VERIFY.md            what the owner must confirm in the sample
+  bookworm/TRIAL-NOTES.md          notes of the collection trial for one key pair
 spike/                             the Cytoscape test of Task 12: one page and its notes
 scripts/build-snapshots.ts         data/*  ->  public/snapshots/*.json
 scripts/check-edge-cases.ts        docs/edge-cases.md  <->  test titles
@@ -136,9 +137,10 @@ src/
     GraphCanvas.tsx                the only file that touches Cytoscape
   state/
     settings.ts                    settings type, defaults, URL read and write
+    readerLimit.ts                 the reader's limit, kept on the reader's device
     useSettings.ts                 React hook
   ui/
-    App.tsx, TopBar.tsx, Panel.tsx, NodePanel.tsx, LinePanel.tsx, GroupPanel.tsx
+    App.tsx, TopBar.tsx, SpoilerNotice.tsx, Panel.tsx, NodePanel.tsx, LinePanel.tsx, GroupPanel.tsx
     ClaimRow.tsx, strings.ts, app.css
   loadSnapshot.ts
   main.tsx
@@ -150,8 +152,9 @@ only types and schemas, so they have no test file of their own. The tests of
 `buildSnapshot.ts` and `selectVisible.ts` cover them.
 
 `docs/edge-cases.md` already exists. It was written with the design. Until a PR adds the
-test for a case, the case has the status `planned: PR C` (or another PR letter). The PR
-that adds the test changes the status to `tested`. Task 7 adds the script that checks this.
+test for a case, the case has the status `planned: PR C` (or another PR letter). Task 7
+adds a script. `pnpm check:cases --write` sets the status `tested` for every case that
+has a test. Nobody writes `tested` by hand.
 
 ---
 
@@ -230,7 +233,8 @@ Two shapes exist on purpose.
 - The **snapshot** is what the app reads. Every record has its final position in every
   version. The app never sees a step table.
 
-Later, the publish function will run the same `buildSnapshot` on database rows.
+Later, the publish script will run the same `buildSnapshot` on database rows, and the
+admin preview will run it in the browser (design section 5).
 
 Model rules that come from the design. Every task in this PR follows them.
 
@@ -243,6 +247,8 @@ Model rules that come from the design. Every task in this PR follows them.
 | Certainty and sources | Every claim, event, name and order link has `certainty` and at least one source. There is no default value. Entities and groups have neither. A `knownBy` entry may leave both out. Then `buildSnapshot` copies them from its record. | 3.1 |
 | Japanese original | Every name and every label of a form of address must have `ja`. Other text may have it. | 2 |
 | Time basis | A claim and an event have `timeBasis`: `stated` or `estimated`. Missing means `stated`. Reading order is never used as in-world time. An event is undated only when it has no `date`, no `periodId` and no order link. | 3.4 |
+| Computed version info | An entity and a group store no `learnAt` and no `appliesTo`. `buildSnapshot` computes both from their names: learned at the earliest position of a name, and in every version where a name applies. | 3.1, 3.7 |
+| Direction by kind | Only `relationship` and `other` store `direction`. Every other kind has a fixed direction. A feeling on both sides is two claims. | 3.2 |
 | Group names | A group has no plain `name` field. Its names are `Name` records with `owner` set to the group. So a group has names over time, and a group with no visible main name is not visible. | 3.1, 3.3 |
 
 ### Task 3: draft schema
@@ -271,6 +277,10 @@ Model rules that come from the design. Every task in this PR follows them.
   | `KN-04` | A `knownBy` entry with no `certainty` and no `sources` | parses |
   | `TM-12` | An event with no `timeBasis`, then with `timeBasis: 'estimated'`, then with `timeBasis: 'guess'` | parses with `timeBasis` `'stated'`, parses, fails |
   | `TM-05` | A claim with `happensUntil: { kind: 'step', id: 'p1v1' }` | fails |
+  | `DC-16` | A claim of kind `address` with `direction: 'one-way'` | fails, error path ends in `direction` |
+  | `DC-16` | A claim of kind `relationship` with no `direction` | fails, error path ends in `direction` |
+  | `DC-16` | A claim of kind `thought`, `debt`, `belief`, `same-person`, `membership` or `fact` with no `direction` | parses |
+  | `NM-10` | An entity or a group with `learnAt` or `appliesTo` | The field is not part of the schema. The parsed value does not have it. |
 
 - [ ] **Step 2.** Run `pnpm test src/model/draft.test.ts`. Expected: fails, module not found.
 - [ ] **Step 3.** Write `src/model/draft.ts`:
@@ -384,14 +394,14 @@ Model rules that come from the design. Every task in this PR follows them.
     ...Reviewable,
   })
 
-  /** An entity only exists. It has no certainty and no source. Its names and claims carry the proof. */
+  /**
+   * An entity only exists. It has no certainty and no source. Its names and claims carry the proof.
+   * It stores no learnAt and no appliesTo. buildSnapshot computes both from its names.
+   */
   export const Entity = z.object({
     id: Id,
     description: Text.optional(),
     image: z.string().optional(),
-    /** The reader learns that this entity exists. */
-    learnAt: LearnAt,
-    appliesTo: AppliesTo,
   })
 
   export const GroupKind = z.enum([
@@ -403,8 +413,6 @@ Model rules that come from the design. Every task in this PR follows them.
     id: Id,
     kind: GroupKind,
     parentId: Id.optional(),
-    learnAt: LearnAt,
-    appliesTo: AppliesTo,
   })
 
   export const ClaimKind = z.enum([
@@ -421,8 +429,12 @@ Model rules that come from the design. Every task in this PR follows them.
     from: NodeRef,
     /** Missing only for kind "fact", which is about "from" alone. */
     to: NodeRef.optional(),
-    /** Not used for kind "fact". Must be "mutual" for kind "same-person". */
-    direction: z.enum(['one-way', 'mutual']),
+    /**
+     * Only for the kinds "relationship" and "other". The kind decides every other case:
+     * address, thought, debt, belief are one-way; same-person is mutual;
+     * membership goes from entity to group; fact has none.
+     */
+    direction: z.enum(['one-way', 'mutual']).optional(),
     kind: ClaimKind,
     /** Only for kind "relationship". */
     relationshipType: RelationshipType.optional(),
@@ -447,6 +459,8 @@ Model rules that come from the design. Every task in this PR follows them.
     message: 'a relationship needs "relationshipType"', path: ['relationshipType'],
   }).refine((c) => (c.kind === 'fact') === (c.to === undefined), {
     message: 'a fact has no "to", and every other kind needs "to"', path: ['to'],
+  }).refine((c) => (c.kind === 'relationship' || c.kind === 'other') === (c.direction !== undefined), {
+    message: 'only "relationship" and "other" store "direction", and they need it', path: ['direction'],
   }).refine((c) => c.kind !== 'address' || c.label.ja !== undefined, {
     message: 'a form of address needs the Japanese original', path: ['label', 'ja'],
   })
@@ -529,9 +543,9 @@ export function checkDraft(draft: DraftUniverse): DraftProblem[]
   | `VR-10` | `no-reference-learn-at` | A `learnAt` has no value for the reference version, and the record applies to the reference version (its `appliesTo` is empty or holds the reference version) |
   | `VR-17` | `no-learn-at` | A record does not apply to the reference version, and its `learnAt` has no value for a version that it applies to. The problem is given once per missing version. |
   | `VR-11` | `step-table-gap` | A step of a version that is not the reference has no `stepTable` entry. Every such step is flagged, one problem per step. It does not matter whether a record needs it. |
-  | `DC-09` | `no-main-name` | An entity or a group has no name of kind `main` |
+  | `DC-09` | `no-main-name` | An entity or a group has no name of kind `main`. This also covers an entity or a group with no name at all. `buildSnapshot` needs at least one name to compute `learnAt`. |
   | `GR-07` | `membership-shape` | A claim of kind `membership` is not entity -> group |
-  | `SM-07` | `same-person-shape` | A claim of kind `same-person` is not entity <-> entity, or is not `mutual` |
+  | `SM-07` | `same-person-shape` | A claim of kind `same-person` is not entity <-> entity |
   | `DC-06` | `fact-shape` | The `from` of a claim of kind `fact` is not an entity |
   | `DC-10` | `self-claim` | A claim's `from` and `to` are the same node |
   | `DC-11` | `group-cycle` | `parentId` of groups or periods forms a loop |
@@ -567,6 +581,8 @@ The snapshot is the draft with these changes:
 | `stepTable` on a version | Removed |
 | `isReference` and `isDefault` on a version | Kept. The app starts on the default version. |
 | `appliesTo` on a `Knowledge` or `OrderLink` | Kept as a list of version ids. Empty still means all. |
+| An entity or a group has no `learnAt` | It has a computed `learnAt`, in the same shape. For each version: the lowest position of its names in that version. `null` when none of its names is in that version. |
+| `direction` on a claim, only for `relationship` and `other` | Always set. `one-way` for address, thought, debt, belief and membership. `mutual` for same-person. `none` for fact. |
 | nothing | `schemaVersion: 1` and `builtAt` (ISO time) at the top |
 
 Signature:
@@ -614,6 +630,8 @@ The default version plays no part in this. Changing `isDefault` changes no posit
   | `TM-04` | A claim learned at `p1v2` with `happensUntil: { kind: 'date', ... }` and no `learnAt` on the bound | `happensUntil.learnAt.ln === 1` |
   | `TM-04` | A belief learned at `p1v2` with no `truthLearnAt` | `truthLearnAt.ln === 1` |
   | `KN-04` | A claim with certainty `canon`, one source, and a `knownBy` entry with no `certainty` and no `sources` | The entry has `certainty: 'canon'` and the same one source |
+  | `NM-10` | An entity with a nickname learned at `p1v2` and a main name learned at `p1v1`. A second entity whose only name has `appliesTo: ['ln']`. | The first has `learnAt.ln === 0`. The second has `learnAt.manga === null`. |
+  | `DC-16` | A thought, a same-person claim and a fact, all with no `direction` | In the snapshot their `direction` is `one-way`, `mutual` and `none` |
   | `DC-12` | A draft with a problem | throws, and the message holds the problem code |
   | `DC-13` | Any valid draft | the result parses with the `Snapshot` schema, and has no `stepTable` and no record-level `appliesTo` |
   | `DC-13` | Run twice with the same `now` | deep equal results |
@@ -648,8 +666,9 @@ in `docs/edge-cases.md` and a test, in one commit.
 A record learned at `p2v2` has no position in `comic` (`null`), because no `comic` step maps
 to `p2v2` or later.
 
-**Entities: 9.** Each has one name of kind `main`, with id `name-<entity id>`. Entity and
-name are learned at `p1v1`, except `geng`. With the 5 group names and the 2 new names
+**Entities: 9.** Each has one name of kind `main`, with id `name-<entity id>`. An entity
+has no `learnAt` of its own. It is learned where its first name is learned. Every name is
+learned at `p1v1`, except the name of `geng`. With the 5 group names and the 2 new names
 below, the universe has 16 names.
 
 | Id | Main name | Note |
@@ -660,12 +679,12 @@ below, the universe has 16 names.
 | `ding` | 測試丁 | |
 | `wu` | 測試戊 | |
 | `ji` | 測試己 | |
-| `geng` | 測試庚 | Entity and name are learned at `p1v2`. Tied to nobody. |
+| `geng` | 測試庚 | Its name is learned at `p1v2`, so the entity is too. Tied to nobody. |
 | `xin` | 測試辛 | Tied to nobody until `same-xin-mask` |
 | `mask` | 面具人 | The same person as `xin`. An entity of its own, with a main name of its own. |
 
-**Groups: 5.** All learned at `p1v1`. Each has one name of kind `main`, with id
-`name-<group id>`, learned at `p1v1`. A group has no plain `name` field.
+**Groups: 5.** Each has one name of kind `main`, with id `name-<group id>`, learned at
+`p1v1`. So every group is learned at `p1v1`. A group has no plain `name` field.
 
 | Id | Kind | Main name |
 |---|---|---|
@@ -694,7 +713,9 @@ Every event except `ev-undated` and `ev-adoption` has a `date`. Every record exc
 
 **Order links: 1.** `order-leave`.
 
-**Claims: 28.** "Learned at" is the `novel` step. `knownBy` is empty unless the table says
+**Claims: 28.** Only relationships have a `direction` in the data ("mutual" or "one-way"
+in the tables). For every other kind the tables show the direction that the kind gives,
+and the data has no `direction` field. "Learned at" is the `novel` step. `knownBy` is empty unless the table says
 something else.
 
 Ties between entities:
@@ -769,6 +790,7 @@ Every record has certainty `canon`, except `claim-late` (`author`) and
   | `DC-14` | `buildSnapshot` | does not throw. The snapshot has 9 entities, 5 groups, 16 names, 28 claims, 7 events, 1 period, 1 order link. |
   | `TM-12` | The snapshot | `ev-adoption.timeBasis` is `'estimated'`. `ev-swap-1.timeBasis` is `'stated'`. |
   | `DC-14` | Every id in the tables above | exists in the snapshot |
+  | `NM-10` | The snapshot | `geng.learnAt.novel` is 1. `jia.learnAt.novel` is 0. `guild.learnAt.novel` is 0, from `name-guild`, not from `name-guild-new`. |
   | `KN-04` | `fact-bing` in the snapshot | The `jia` entry has certainty `canon` and one source. The `ding` entry has certainty `implied`. |
 
 - [ ] **Step 2.** Run. Expected: fail, module not found.
@@ -788,7 +810,8 @@ Every record has certainty `canon`, except `claim-late` (`author`) and
 ### Task 7: edge case check
 
 `docs/edge-cases.md` lists every edge case with an ID and a status. This task adds a
-script that keeps the file and the tests in step.
+script that keeps the file and the tests in step. The script writes the status `tested`.
+Nobody writes that status by hand.
 
 **Files:** create `scripts/check-edge-cases.ts`, `scripts/check-edge-cases.test.ts`;
 change `package.json`, `docs/edge-cases.md`.
@@ -796,13 +819,19 @@ change `package.json`, `docs/edge-cases.md`.
 ```ts
 export type CaseRow = { id: string; status: string }
 export type TestFile = { path: string; text: string }
-export type CaseProblem = { code: 'no-test' | 'unknown-id' | 'duplicate-id'; id: string; where: string }
+export type CaseProblem = {
+  code: 'no-test' | 'not-marked' | 'unknown-id' | 'duplicate-id'
+  id: string
+  where: string
+}
 
 /** Reads every table row whose first cell is a case ID in backticks, such as `SP-03`. The status is the fifth cell. */
 export function readCases(markdown: string): CaseRow[]
 /** Finds every string in a test file that starts with a case ID in square brackets. */
 export function findTestIds(files: TestFile[]): { id: string; path: string }[]
 export function checkEdgeCases(markdown: string, files: TestFile[]): CaseProblem[]
+/** Returns the markdown with the status `tested` set for every ID that a test carries. Nothing else changes. */
+export function writeTested(markdown: string, files: TestFile[]): string
 ```
 
 Rules:
@@ -817,32 +846,43 @@ Rules:
 3. The script reads `docs/edge-cases.md`. It searches `src/**/*.test.ts`,
    `src/**/*.test.tsx` and `data/**/*.test.ts`. It does not search `scripts/`, so the
    sample IDs in its own tests do not count.
-4. `no-test`: a case has status `tested` and no test carries its ID.
-5. `unknown-id`: a test carries an ID that is not in the file.
-6. `duplicate-id`: two rows of the file have the same ID.
-7. A case with any other status needs no test. A test may carry its ID early.
-8. The script prints one line per problem, then a summary line:
+4. **`pnpm check:cases --write`** sets the status cell to `tested` for every ID that a
+   test carries and that is in the file. It changes no other cell and no other row. It
+   never removes `tested`. Every other status (`planned: ...`, `rule only`) is written by
+   hand. After writing, it runs the checks of rule 5 and reports what is left.
+5. **`pnpm check:cases`** without `--write` changes nothing. CI runs it. It fails when:
+   - `not-marked`: a test carries an ID whose status in the file is not `tested`. The
+     fix is to run `pnpm check:cases --write` and commit the file.
+   - `no-test`: a case has status `tested` and no test carries its ID.
+   - `unknown-id`: a test carries an ID that is not in the file.
+   - `duplicate-id`: two rows of the file have the same ID.
+6. A case with any other status needs no test.
+7. The script prints one line per problem, then a summary line:
    `<n> cases, <n> tested, <n> problems`. It exits 1 when there is a problem.
 
-- [ ] **Step 1.** Write failing tests for the three functions, with markdown and test file
+- [ ] **Step 1.** Write failing tests for the four functions, with markdown and test file
   text written inside the test:
 
   | Case | Expected |
   |---|---|
-  | A table with `SP-01` (`tested`) and `SP-02` (`planned: step 3`). One test file with `it('[SP-01] ...')`. | `[]` |
+  | A table with `SP-01` (`tested`) and `SP-02` (`planned: step 3`). One test file with `it('[SP-01] ...')`. | `checkEdgeCases` gives `[]` |
   | The same, with no test file | one `no-test` problem for `SP-01` |
+  | The same table. A test file with `it('[SP-02] ...')`. | one `not-marked` problem for `SP-02` |
   | A test file with `it('[ZZ-99] ...')` | one `unknown-id` problem for `ZZ-99`, with the file path |
   | Two rows with `SP-01` | one `duplicate-id` problem |
+  | `writeTested`: `SP-01` is `planned: PR C`, `SP-02` is `planned: step 3`. A test file with `it('[SP-01] ...')`. | `SP-01` becomes `tested`. `SP-02` and every other character of the file stay the same. |
+  | `writeTested`: `SP-01` is `tested` and no test carries it | The file does not change. `checkEdgeCases` still gives `no-test`. |
+  | `writeTested` with a test that carries `ZZ-99` | The file does not change. No row is added. |
   | A test file with `it.each([['[SP-01] a'], ['[SP-02] b']])` | `findTestIds` returns both IDs |
   | A test title that has `[SP-01]` in the middle, not at the start | `findTestIds` returns nothing |
   | A table row whose first cell is not a case ID | `readCases` skips it |
-  | A row for `SP-01` whose second cell holds `` `a\|b` `` and whose fourth cell holds `` `x|y` `` in backticks | `readCases` gives the status from the fifth cell. The two `\|` are not cell borders. |
+  | A row for `SP-01` whose second cell holds `` `a\|b` `` and whose fourth cell holds `` `x|y` `` in backticks | `readCases` gives the status from the fifth cell. The two `\|` are not cell borders. `writeTested` changes only the fifth cell. |
 
 - [ ] **Step 2.** Run. Expected: fail, module not found. If Vitest does not find tests in
   `scripts/`, add `scripts/**/*.test.ts` to `test.include` in `vite.config.ts`.
-- [ ] **Step 3.** Write the three functions and a small `main` that reads the files with
+- [ ] **Step 3.** Write the four functions and a small `main` that reads the files with
   `node:fs` and `fs.globSync` (or a hand-written directory walk when the Node version has
-  no `globSync`). Do not add a package.
+  no `globSync`). With `--write` it writes the file. Do not add a package.
 - [ ] **Step 4.** Run. Expected: pass.
 - [ ] **Step 5.** Add to `package.json`:
 
@@ -851,14 +891,16 @@ Rules:
   "check": "pnpm lint && pnpm typecheck && pnpm test && pnpm check:cases"
   ```
 
-- [ ] **Step 6.** In `docs/edge-cases.md`, change the status of every case with
-  `planned: PR B` to `tested`. Check first that Tasks 3 to 6 wrote a test with that ID at
-  the start of its title. Leave `planned: PR C` to `planned: PR G` as they are. Each of
-  those PRs changes its own cases to `tested` in its last task, and runs
-  `pnpm check:cases`.
+- [ ] **Step 6.** Run `pnpm check:cases --write`. Expected: every case whose test was
+  written in Tasks 3 to 6 now has the status `tested`. These are the cases with
+  `planned: PR B`. If one of them is still `planned: PR B`, its test is missing or its
+  title does not start with the ID. Fix the test, not the file.
 - [ ] **Step 7.** Run `pnpm check`. Expected: all pass, and the summary line shows 0
   problems.
 - [ ] **Step 8.** Commit: `chore: check edge case IDs against test titles`. Push. Open PR B.
+
+Every later PR runs `pnpm check:cases --write` in its last task and commits the changed
+file. No task changes a status to `tested` by hand.
 
 ---
 
@@ -979,9 +1021,9 @@ Rules:
 
   | Case ID | Snapshot | Expected |
   |---|---|---|
-  | `SP-04` | Entities `a` (learned at 0) and `b` (learned at 1). A claim `a`–`b` learned at 0. | At limit 0 the claim is not in `claims` |
-  | `NM-04` | Entity `a` learned at 0. Its only main name is learned at 1. | At limit 0 `a` is not in `nodes` |
-  | `GR-11` | Group `g` learned at 0. Its only main name is learned at 1. Entity `a` (learned at 0) has a membership of `g` learned at 0. | At limit 0 `g` is not in `nodes`, the membership is not in `claims`, and `membership` has no entry for `a`. At limit 1 all three are there. |
+  | `SP-04` | Entity `a` (its name is learned at 0) and entity `b` (its name is learned at 1). A claim `a`–`b` learned at 0. | At limit 0 the claim is not in `claims` |
+  | `NM-04` | Entity `a` has a nickname learned at 0, so `a` is learned at 0. Its only main name is learned at 1. | At limit 0 `a` is not in `nodes` |
+  | `GR-11` | Group `g` has a nickname learned at 0. Its only main name is learned at 1. Entity `a` (learned at 0) has a membership of `g` learned at 0. | At limit 0 `g` is not in `nodes`, the membership is not in `claims`, and `membership` has no entry for `a`. At limit 1 all three are there. |
   | `NM-03` | Entity `a`. Main name X: learned at 0, no end. Main name Y: learned at 2, `usedUntil` is an event learned at 2. | At limit 2 the name is X. Y is in `names` with `ended: true`. |
   | `TM-03` | A claim learned at 0. `happensUntil` is a date whose own `learnAt` is 2. | `ended` is `false` at limit 1 and `true` at limit 2 |
   | `TM-04` | A claim learned at 0. `happensUntil` is a date whose `learnAt` is a copy of the claim's (0). | `ended` is `true` at limit 0 |
@@ -1082,8 +1124,8 @@ and facts count. Being in `knownBy` does not count.
   | `SM-04` | `'all'` | `importance` of `mask` is 3 (`claim-mask-jia`, `same-xin-mask`, `rel-mask-ji`). `importance` of `xin` is 1 (`same-xin-mask`). The two are not added together: neither is 4. |
 
 - [ ] **Step 2.** Run, see it fail. **Step 3.** Write the code. **Step 4.** Run, see it pass.
-- [ ] **Step 5.** In `docs/edge-cases.md`, change every `planned: PR C` to `tested`. Run
-  `pnpm check:cases`. Expected: 0 problems.
+- [ ] **Step 5.** Run `pnpm check:cases --write`. Expected: no case is left with
+  `planned: PR C`, and 0 problems.
 - [ ] **Step 6.** Commit: `feat(view): compute interaction strength and importance`.
   Push. Open PR C.
 
@@ -1172,8 +1214,8 @@ playhead. Then moving the playhead does not change a node's direction.
   | `LY-18` | Test universe, limit 0, anchor group `temple` (no member yet), depth 1 | `levels` has only `temple`. The layout is empty. No throw. |
 
 - [ ] **Step 2.** Run, see it fail. **Step 3.** Write the code. **Step 4.** Run, see it pass.
-- [ ] **Step 5.** In `docs/edge-cases.md`, change every `planned: PR D` to `tested`. Run
-  `pnpm check:cases`. Expected: 0 problems.
+- [ ] **Step 5.** Run `pnpm check:cases --write`. Expected: no case is left with
+  `planned: PR D`, and 0 problems.
 - [ ] **Step 6.** Commit: `feat(view): compute the anchored layout`. Push. Open PR D.
 
 ---
@@ -1296,7 +1338,11 @@ Rules:
    in any other case. Also the classes `kind-<kind>`, and for a relationship
    `rel-<relationshipType>` of the main claim.
 9. **Arrow classes.** `arrow-to` means: from `source` to `target`. `arrow-from` means the
-   other way.
+   other way. A claim is one-way or mutual by its `direction` in the snapshot, which the
+   kind decides for every kind but `relationship` and `other`. So an address, a thought,
+   a debt and a belief are always one-way, and a `same-person` claim never has an arrow.
+   A feeling that both sides have is two claims, one each way, and the line gets
+   `two-way-differs`.
 10. **Classes in both modes, by one rule:** `private` (the whole line is dashed) only
     when every claim in the set has `private: true`. `ended` (the whole line is grey)
     only when every claim in the set has `ended: true`. `tone-<tone>` in single mode from
@@ -1427,8 +1473,8 @@ type Props = {
   scratchpad: `jia` is in the centre. `yi`, `mask` and `ji` are on the first ring. `bing`
   and `xin` are on the second. A `same-person` line joins `xin` and `mask`. Lines have
   labels.
-- [ ] **Step 5.** In `docs/edge-cases.md`, change every `planned: PR E` to `tested`. Run
-  `pnpm check`. Expected: all pass.
+- [ ] **Step 5.** Run `pnpm check:cases --write`. Expected: no case is left with
+  `planned: PR E`. Run `pnpm check`. Expected: all pass.
 - [ ] **Step 6.** Commit: `feat(graph): draw the map from a snapshot`. Push. Open PR E with
   the screenshot in *Before and after*.
 
@@ -1451,13 +1497,8 @@ export type Settings = {
   kinds: ClaimKind[]          // k    joined with ","
   certainties: Certainty[]    // c    joined with ","
   selected: string | null     // s    a node key, a pair key, or a pair key plus "#" and a claim kind
-  /**
-   * A test tool only, for checking spoiler hiding by hand. Step 3 removes it from the
-   * address, because a shared link must never carry the sender's limit (design 4.3).
-   */
-  limit: number | 'all'       // l
 }
-export const DEFAULTS: Omit<Settings, 'universeId'>   // anchor null, depth 2, single, 'none', [], [], null, 'all'
+export const DEFAULTS: Omit<Settings, 'universeId'>   // anchor null, depth 2, single, 'none', [], [], null
 export function parseSettings(search: string): Settings
 export function formatSettings(s: Settings): string   // leaves out values equal to the default
 
@@ -1471,6 +1512,10 @@ export function resolveAnchor(
 ```
 
 `anchor: null` means "use the universe's `defaultAnchor`".
+
+The reader's limit is not in `Settings` and not in the address. A shared link must never
+carry the sender's limit (design 4.3). The limit is kept on the reader's device
+(`readerLimit.ts`, Task 16). Until Task 16 the app uses the limit `'all'`.
 
 The address does not hold the version, the time mode or the playhead yet. They are added
 with their controls (see "What this plan changes from the design").
@@ -1505,6 +1550,7 @@ back button goes to the last anchor. It listens to `popstate`.
   | `SL-01` | Every field, through `formatSettings` then `parseSettings` | The same settings |
   | `SL-01` | `formatSettings(DEFAULTS)` | Holds only `u` |
   | `SL-02` | An unknown value: `d=9`, `m=x`, `g=x` | Falls back to the default. Does not throw. |
+  | `SL-05` | An address with `l=0` | `parseSettings` ignores it. The result has no limit field, and `formatSettings` of the result has no `l`. |
   | `SL-03` | Test universe, `novel`, limit 0, wanted anchor `entity:geng` | `resolveAnchor` gives anchor `jia` and `replaced: true` |
   | `SL-03` | The same, wanted pair `entity:jia~entity:geng` | Anchor `jia` and `replaced: true` |
   | `SL-03` | The same, wanted anchor `null` or `entity:bing` | The default anchor or `bing`, and `replaced: false` |
@@ -1522,7 +1568,24 @@ back button goes to the last anchor. It listens to `popstate`.
 ### Task 16: top bar and visual direction
 
 **Files:** create `src/ui/TopBar.tsx`, `src/ui/TopBar.test.tsx`, `src/ui/strings.ts`,
-`src/ui/app.css`; change `src/graph/style.ts`, `src/ui/App.tsx`.
+`src/ui/app.css`, `src/state/readerLimit.ts`, `src/state/readerLimit.test.ts`,
+`src/ui/SpoilerNotice.tsx`, `src/ui/SpoilerNotice.test.tsx`; change `src/graph/style.ts`,
+`src/ui/App.tsx`.
+
+This task also builds the real "I have read up to" control (design 4.4 and 4.6). The
+limit is kept on the reader's device. It is never in the address.
+
+```ts
+// readerLimit.ts
+/** "gossiper:limit:<universeId>:<versionId>" */
+export function limitKey(universeId: string, versionId: string): string
+/** The saved limit. null when nothing is saved, or when the saved step is not a step of the version. */
+export function loadLimit(storage: Storage, snapshot: Snapshot, versionId: string): number | 'all' | null
+/** Saves the step id of the limit, or "all". */
+export function saveLimit(storage: Storage, snapshot: Snapshot, versionId: string, limit: number | 'all'): void
+```
+
+The saved value is a step id, not an index. So it stays right when steps are added.
 
 - [ ] **Step 1.** Invoke the `frontend-design:frontend-design` skill. Choose one visual
   direction for the whole app: type, colours for the eight relationship types and the six
@@ -1561,7 +1624,24 @@ back button goes to the last anchor. It listens to `popstate`.
   constants of `style.ts`. Add one test with no case ID: the legend has one row for each
   kind that can be on a line, and one for each relationship type.
 - [ ] **Step 5.** Run tests, see them pass. Check by eye with `pnpm dev`.
-- [ ] **Step 6.** Commit: `feat(ui): add the top bar and the visual direction`.
+- [ ] **Step 6.** Write failing tests for the reader's limit, with the test universe. The
+  version is the default version, `novel`. Use a fake `Storage`.
+
+  | Case ID | Case | Expected |
+  |---|---|---|
+  | `SP-11` | Nothing is saved. `<App />` is rendered. | The spoiler notice is shown. No graph is drawn. The notice lists the 4 steps of `novel` and "everything". |
+  | `SP-11` | In the notice, choose `p1v2` | `storage` has `p1v2` under `limitKey('test-universe', 'novel')`. `loadLimit` gives 1. The notice closes and the map is drawn with limit 1. |
+  | `SP-11` | In the notice, choose "everything" | `storage` has `all`. `loadLimit` gives `'all'`. |
+  | `SP-11` | The saved value is `p9v9`, which is not a step of `novel` | `loadLimit` gives `null`. The notice is shown again. |
+  | `SP-14` | A limit of 1 is saved. In the top bar selector, choose `p1v1`. | `storage` has `p1v1`. The map is drawn with limit 0: `geng` is gone. |
+  | `SP-14` | The top bar selector | Lists the 4 steps of `novel`, in order, then "everything". It shows the saved limit as chosen. |
+  | `SL-05` | A limit is chosen | `location.search` does not change. It has no `l`. |
+
+- [ ] **Step 7.** Write `readerLimit.ts`, `SpoilerNotice.tsx` (the notice text from
+  `strings.ts`, the list of steps, "everything"), and the "I have read up to" selector in
+  `TopBar`. In `App.tsx`: load the limit; when it is `null`, show only `SpoilerNotice`;
+  else use it as `viewer.limit`. Run the tests, see them pass.
+- [ ] **Step 8.** Commit: `feat(ui): add the top bar, the visual direction and the reader's limit`.
 
 ### Task 17: panels
 
@@ -1657,16 +1737,18 @@ Rules for all panels:
   | | Tap a frame | The group panel opens |
   | | Switch to multiple lines | 3 curved lines between `jia` and `yi`: relationship, address, thought. Not 5. |
   | | Tap the address line of `jia`–`yi` | The line panel opens for the pair with both directions. The address claims are highlighted. |
+  | `SP-11` | Clear the site data of the browser. Open the page. | The spoiler notice shows first. No map is drawn before a limit is chosen. Choose "everything": the map shows. Load the page again: no notice. |
   | | Tap `bing` | The node panel shows the fact about `bing`, with a "private" mark |
   | | Set depth to all. Look at the `wu`–`ji` line. | It is grey |
-  | `SP-10` | Keep depth all. Add `&l=0` to the address. | The `wu`–`ji` line is not grey. The `jia`–`ji` line is gone, and `ji` is on ring 5. `xin` is gone, and there is no `same-person` line. `mask` is still on ring 1. The panel of `bing` has no fact. |
-  | `SL-03` | Open `/?u=test-universe&a=entity:geng&l=0` | `jia` in the centre, and a short notice that does not name `geng` |
+  | `SP-10` | Keep depth all. Set "I have read up to" to the first step. | The `wu`–`ji` line is not grey. The `jia`–`ji` line is gone, and `ji` is on ring 5. `xin` is gone, and there is no `same-person` line. `mask` is still on ring 1. The panel of `bing` has no fact. |
+  | `SL-03` | Keep the limit at the first step. Open `/?u=test-universe&a=entity:geng`. | `jia` in the centre, and a short notice that does not name `geng` |
   | `SL-04` | Copy the address into a new tab | The same map |
+  | `SL-05` | Copy the address into a private window, where nothing is saved | The spoiler notice shows. The address has no limit in it. The map then follows the limit chosen in that window. |
   | `LN-08` | Look at the lines with a colour-blind filter of the browser's developer tools | Every colour of the legend can still be told apart, or the label and the line panel give the same information |
   | `LN-20` | Single mode. Look at the `jia`–`yi` line and at a dashed line with an arrow. | The `jia`–`yi` line has 3 colour parts with hard edges: relationship, address, thought, counted from `jia`. Dashes and arrows still show on a line with parts. |
 
-- [ ] **Step 4.** In `docs/edge-cases.md`, change every `planned: PR F` to `tested`. Run
-  `pnpm check`. Expected: all pass.
+- [ ] **Step 4.** Run `pnpm check:cases --write`. Expected: no case is left with
+  `planned: PR F`. Run `pnpm check`. Expected: all pass.
 - [ ] **Step 5.** Commit: `feat(ui): select and re-anchor from the map`. Push. Open PR F
   with the screenshots in *Before and after*.
 
@@ -1674,14 +1756,20 @@ Rules for all panels:
 
 ## PR G: 小書痴的下剋上 sample data
 
-### Task 19: the sample
+### Task 19: the sample, and a trial of real collection for one pair
 
 **Files:** create `data/bookworm/index.ts`, `data/bookworm/index.test.ts`,
-`data/bookworm/TO-VERIFY.md`.
+`data/bookworm/TO-VERIFY.md`, `data/bookworm/TRIAL-NOTES.md`.
 
-This sample is for looking at a real map. It is **not** the first data set of milestone 3.
-It is written by an agent from memory and public pages, so it can be wrong. The owner
-reviews every record in the PR.
+This task has two parts.
+
+| Part | What | How |
+|---|---|---|
+| The sample | About 10 to 12 characters, for looking at a real map | Written by an agent from memory and public pages, so it can be wrong. Open points go in `TO-VERIFY.md`. The owner reviews every record in the PR. |
+| The trial | ONE key pair, collected the way step 7 will collect | The agent reads the sources. Every claim gets a source reference and a certainty label. Results and costs go in `TRIAL-NOTES.md`. |
+
+The goal of the trial: learn the review cost and the source quality before the admin page
+is designed. The sample is **not** the first data set of milestone 3.
 
 - [ ] **Step 1.** Universe id `bookworm`. One version, id `ln`, name 輕小說 / 書籍版. It is
   the reference version and the default version. Steps: one per light novel volume of
@@ -1717,12 +1805,37 @@ reviews every record in the PR.
   `same-person` claim only when the reader or a character takes two faces for different
   people. If the agent is not sure, it writes one entity and lists the question in
   `TO-VERIFY.md`.
-- [ ] **Step 4.** Claims. For 3 pairs, full depth: relationship, form of address in both
-  directions, a thought in each direction, and any `fact` about one of the two that few
-  people know, with `knownBy`. For the other pairs: the relationship only. Every claim has
-  a source with `where` set to the volume, a certainty label, and `learnAt`. Leave
-  `knownBy` empty when the source does not say who knows. Empty means "not recorded". A fact the agent is not sure of gets `certainty: 'implied'` and a
-  line in `TO-VERIFY.md`.
+- [ ] **Step 4.** Claims of the sample. For 2 pairs, full depth: relationship, form of
+  address in both directions, a thought in each direction (one claim each way, with no
+  `direction` field), and any `fact` about one of the two. For the other pairs: the
+  relationship only. Every claim has a source with `where` set to the volume, a certainty
+  label, and `learnAt`. A fact the agent is not sure of gets `certainty: 'implied'` and a
+  line in `TO-VERIFY.md`. Record `knownBy` only where the story treats it as important:
+  a secret, a lie, a reveal, a mistaken identity. For an ordinary claim, do not search for
+  it and leave `knownBy` empty. Empty means "not recorded".
+- [ ] **Step 4b.** The trial pair. The agent proposes one key pair and says why. The owner
+  confirms the pair in the PR. For this pair, collect every kind of claim the way step 7
+  will (design 6.1):
+
+  | Rule | Detail |
+  |---|---|
+  | Read the sources | The sources of design 6.2. Not from memory. |
+  | Source reference | Every claim names the publication, and the volume (`stepId`) and the chapter (`chapter`) where they are known |
+  | Certainty | Every claim has a label that fits its source |
+  | Text | Own words. Only very short quotes, such as a form of address. |
+  | Sites | Do not read sites that block automated readers |
+
+  Records of this pair do not use `TO-VERIFY.md`. What could not be confirmed goes in
+  `TRIAL-NOTES.md`.
+- [ ] **Step 4c.** Write `data/bookworm/TRIAL-NOTES.md`, short:
+
+  | Part | Content |
+  |---|---|
+  | The pair | Which pair, and why it was chosen |
+  | Sources | Each source used, how it was read, and how good it was |
+  | Numbers | How many claims, by kind and by certainty |
+  | Not confirmed | What could not be confirmed, and why |
+  | Review time | Left empty. The owner fills in how long the review took. |
 - [ ] **Step 5.** About 8 events with participants. Give each event a best estimate of its
   in-world time (design 3.4): a date, a period or an order link. Do not use the reading
   order as in-world time. Set `timeBasis: 'estimated'` when the story does not state the
@@ -1736,12 +1849,14 @@ reviews every record in the PR.
   test, with the title start `[NM-07]`: every entity, group, claim, name, event and
   period id matches `/^(e|g|c|n|ev|pd)-\d{4}$/`.
 - [ ] **Step 8.** Do this step after PR F is merged, because the screenshots need the map
-  and the panels. Start from the new `main`. In `docs/edge-cases.md`, change
-  `planned: PR G` to `tested`. Run `pnpm check` and `pnpm build:snapshots`. Open
+  and the panels. Start from the new `main`. Run `pnpm check:cases --write`, then
+  `pnpm check` and `pnpm build:snapshots`. Open
   `http://localhost:5173/?u=bookworm` and save two screenshots: depth 2 grouped by family,
   and one line panel.
-- [ ] **Step 9.** Commit: `feat(data): add a small 小書痴的下剋上 sample`. Push. Open PR G.
-  In *Known gaps*, link `TO-VERIFY.md` and state the number of items in it.
+- [ ] **Step 9.** Commit: `feat(data): add a small 小書痴的下剋上 sample and a collection trial`.
+  Push. Open PR G. In *Known gaps*, link `TO-VERIFY.md` and state the number of items in
+  it. Link `TRIAL-NOTES.md`, name the trial pair, and ask the owner to confirm the pair
+  and to fill in the review time.
 
 ---
 
@@ -1751,8 +1866,9 @@ reviews every record in the PR.
 |---|---|
 | Explore the made-up universe with every hard case | `pnpm dev`, then `/?u=test-universe` |
 | Explore a small real sample | `/?u=bookworm` |
-| Check spoiler hiding by hand | add `&l=<step index>` to the address. This is a test tool. Step 3 removes it. |
-| Run a regression review of the edge cases | `pnpm check:cases`, then read the `rule only` cases in `docs/edge-cases.md` against the app |
+| Check spoiler hiding by hand | Set "I have read up to" in the top bar. The limit is kept on this device and is never in the address. |
+| See what one key pair costs to collect and review | `data/bookworm/TRIAL-NOTES.md` |
+| Run a regression review of the edge cases | `pnpm check:cases --write`, then `pnpm check:cases`, then read the `rule only` cases in `docs/edge-cases.md` against the app |
 
 Then the owner looks at the map and says what the model or the map gets wrong. The plan
 for steps 3, 3b and 4 is written after that.

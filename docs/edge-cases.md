@@ -20,15 +20,17 @@ design disagree, that is a bug in one of them. Fix both in the same commit.
    other tests count records.
 4. Add a test. Its title starts with the case ID in square brackets, for example
    `it('[SP-03] hides an entity the reader has not met', ...)`.
-5. Set the status to `tested`.
+5. Run `pnpm check:cases --write`. The script sets the status to `tested`. Do not write
+   `tested` by hand.
 6. Do all of this in one commit.
 
 A case that cannot have a test yet still gets a row, with one of the other statuses.
 
 ## How to run a regression review
 
-1. Run `pnpm check:cases`. It fails with a list when a case with status `tested` has no
-   test, or when a test uses an ID that is not in this file.
+1. Run `pnpm check:cases`. It fails with a list when a test has an ID that is not
+   `tested` in this file, when a case with status `tested` has no test, or when a test
+   uses an ID that is not in this file.
 2. Run `pnpm test`. Every `tested` case is checked by code.
 3. Read the cases with status `rule only`. Check each one by hand against the running app.
 4. For a change to a rule in the design: find the cases of that rule here, and change the
@@ -38,8 +40,8 @@ A case that cannot have a test yet still gets a row, with one of the other statu
 
 | Status | Meaning |
 |---|---|
-| `tested` | A test with this ID at the start of its title exists. |
-| `planned: PR B` to `planned: PR G` | The test is written out in the plan `docs/superpowers/plans/2026-12-27-map-prototype-part-1.md`, in that pull request. The pull request changes the status to `tested`. |
+| `tested` | A test with this ID at the start of its title exists. Only the script writes this status (`pnpm check:cases --write`). |
+| `planned: PR B` to `planned: PR G` | The test is written out in the plan `docs/superpowers/plans/2026-12-27-map-prototype-part-1.md`, in that pull request. The pull request adds the test and runs `pnpm check:cases --write`, which sets `tested`. |
 | `planned: step N` | The case belongs to a later build step of the design (section 7). It gets a test when that step is built. |
 | `planned: later` | The case belongs to a feature that has no build step yet, for example point-of-view mode. |
 | `rule only` | A rule that code cannot test yet. A person checks it by hand. |
@@ -61,16 +63,17 @@ of its own.
 | `SP-01` | A record the reader has not learned is hidden | Limit 0. `claim-late` is learned at `p2v2`. | `claim-late` is not in the visible claims. `ji` is level 5 from `jia`. At limit all it is visible and `ji` is level 1. The number of visible claims is 20, 24, 25 and 28 at limits 0, 1, 2 and 3, and 28 at limit all. | planned: PR C | `claim-late` |
 | `SP-02` | A fact the reader learns later is hidden | `fact-bing` is learned at `p1v2`. | Hidden at limit 0. Visible at limit 1. | planned: PR C | `fact-bing` |
 | `SP-03` | An entity the reader has not met is not a node | `geng` and its name are learned at `p1v2`. | Limit 0: 8 entity nodes, no `geng`. Limit 1: 9 entity nodes. | planned: PR C | `geng` |
-| `SP-04` | A visible claim that points to a hidden node is dropped | Hand-made. Entity `a` learned at step 0, entity `b` at step 1. A claim `a`–`b` learned at step 0. | At limit 0 the claim is not shown. | planned: PR C | hand-made |
+| `SP-04` | A visible claim that points to a hidden node is dropped | Hand-made. The name of entity `a` is learned at step 0, the name of entity `b` at step 1. A claim `a`–`b` learned at step 0. | At limit 0 the claim is not shown. | planned: PR C | hand-made |
 | `SP-05` | The truth of a belief has its own "reader learns at" | `belief-ding` is learned at `p1v2`. Its `truthLearnAt` is `p2v1`. | Limit 1: the truth shows as unknown. Limit 2: it shows as false. | planned: PR C | `belief-ding` |
 | `SP-06` | A "known by" entry is hidden while its "since" event is hidden | `fact-bing` is known by `jia` (no since) and by `ding` since `ev-reveal`. `ev-reveal` is learned at `p2v1`. | Limit 1: only the `jia` entry is shown. Limit 2: both entries. | planned: PR C | `fact-bing`, `ev-reveal` |
 | `SP-07` | An order link is hidden while one of its events is hidden | `order-leave` says `ev-leave` (learned at `p1v2`) is before `ev-adoption` (learned at `p2v1`). | Limit 1: `ev-leave` is visible and the order link is not. Limit 2: both are. | planned: PR C | `order-leave` |
 | `SP-08` | Computed values count only visible records | `jia` and `yi` share `ev-swap-1` (`p1v2`), `ev-swap-2` and `ev-adoption` (`p2v1`). | Interaction strength of `jia`–`yi`: none at limit 0, 1 at limit 1, 3 at limit all. Importance of `jia`: 7 at limit 0, 12 at limit all. | planned: PR C | `ev-swap-1`, `ev-swap-2`, `ev-adoption` |
 | `SP-09` | A panel does not show a hidden fact | Limit 0. The node panel of `bing` is open. | The label of `fact-bing` is not in the document. | planned: PR F | `fact-bing` |
-| `SP-10` | The whole map hides what is after the limit | Open the test universe with depth all and `&l=0`. | The `jia`–`ji` line is gone and `ji` is on ring 5. `xin` is gone. No `same-person` line. The `wu`–`ji` line is not grey. The panel of `bing` has no fact. | rule only | test universe |
-| `SP-11` | First visit | A new visitor opens a universe. | A spoiler notice is shown. Then the visitor picks a limit. The limit is saved in the browser. "Show everything" is one of the choices. | planned: step 3 | |
+| `SP-10` | The whole map hides what is after the limit | Open the test universe with depth all. Set "I have read up to" to the first step. | The `jia`–`ji` line is gone and `ji` is on ring 5. `xin` is gone. No `same-person` line. The `wu`–`ji` line is not grey. The panel of `bing` has no fact. | rule only | test universe |
+| `SP-11` | First visit | Nothing is saved on the device. A visitor opens the test universe. | A spoiler notice is shown, and no map is drawn. The notice lists the 4 steps of `novel` and "everything". The visitor picks `p1v2`. The step id is saved on the device, and the map is drawn at limit 1. A saved step that is not in the version counts as nothing saved. | planned: PR F | test universe |
 | `SP-12` | The playhead cannot pass the reader's limit | Limit 1. The reader drags the playhead to step 2. | The playhead stops at step 1. | planned: step 3 | |
 | `SP-13` | The snapshot file holds hidden records | A person opens the browser's developer tools and reads the snapshot file. | They can read records after their limit. This is a known gap of the first version. One snapshot per progress step closes it. | planned: later | |
+| `SP-14` | Changing the limit in the top bar | A limit of 1 is saved. The reader picks `p1v1` in the "I have read up to" selector. | The selector lists the 4 steps of `novel` in order, then "everything". The new limit is saved on the device. The map is drawn at limit 0, so `geng` is gone. | planned: PR F | `geng` |
 
 ## Knowledge (KN)
 
@@ -134,12 +137,13 @@ of its own.
 | `NM-01` | A name change is hidden until the reader learns it | `yi` is 測試乙 until `ev-adoption`, then 新乙. `name-yi-new` and `ev-adoption` are learned at `p2v1`. | Limit 1: the label is 測試乙. Limit 2: the label is 新乙, and `name-yi` is marked as ended. | planned: PR C | `name-yi`, `name-yi-new` |
 | `NM-02` | An ended name stays as another name | Limit all. The node panel of `yi` is open. | It shows 新乙 as the name, and 測試乙 under other names in the ended block. At limit 1 it shows 測試乙, and 新乙 is not in the document. | planned: PR F | `name-yi`, `name-yi-new` |
 | `NM-03` | An old name that the reader learns late does not replace the current name | Hand-made. Main name X: learned at step 0, no end. Main name Y: learned at step 2, ended at an event learned at step 2. | At limit 2 the label is X. Y is listed as an ended name. | planned: PR C | hand-made |
-| `NM-04` | An entity with no visible main name is not shown | Hand-made. Entity `a` learned at step 0. Its only main name is learned at step 1. | At limit 0 `a` is not a node. | planned: PR C | hand-made |
+| `NM-04` | An entity with no visible main name is not shown | Hand-made. Entity `a` has a nickname learned at step 0. Its only main name is learned at step 1. | At limit 0 `a` is not a node. | planned: PR C | hand-made |
 | `NM-05` | Search uses every name the reader may see, and no other | The search box of the top bar. | Limit all: 新乙 finds `yi`, and 測試乙 finds `yi`. Limit 1: 新乙 finds nothing. Limit all: 面具人 finds `mask` and not `xin`. Limit all: 測試公會 finds group `guild`. Limit 0: 新公會 finds nothing. | planned: PR F | `name-yi`, `name-yi-new`, `name-mask`, `name-guild`, `name-guild-new` |
 | `NM-06` | The Japanese original is required for names and forms of address | A name with no `ja`. A claim of kind `address` whose label has no `ja`. | Neither parses. | planned: PR B | hand-made |
 | `NM-07` | The IDs of a real universe have no meaning | The 小書痴的下剋上 sample, `data/bookworm/index.ts`. | Every entity, group, claim, name, event and period id matches `/^(e\|g\|c\|n\|ev\|pd)-\d{4}$/`. So a page address cannot leak a name. | planned: PR G | `bookworm` |
 | `NM-08` | A name that only some characters know | A name has "known by" with one entity. Viewer: another entity. | In that view the label does not use this name. | planned: later | |
 | `NM-09` | The label follows the playhead | Limit all. The playhead is before `ev-adoption`. | The label of `yi` is 測試乙. | planned: step 3 | `name-yi`, `name-yi-new` |
+| `NM-10` | An entity or a group is learned where its first name is learned | `geng` stores no "reader learns at". Its only name is learned at `p1v2`. `guild` has `name-guild` (`p1v1`) and `name-guild-new` (`p1v2`). | In the snapshot `geng` is learned at position 1 and `guild` at position 0. An entity whose names all apply to one version only is in that version only. | planned: PR B | `geng`, `name-guild`, `name-guild-new` |
 
 ## Same person (SM)
 
@@ -151,7 +155,7 @@ of its own.
 | `SM-04` | Importance is not combined | Limit all. | Importance of `mask` is 3. Importance of `xin` is 1. Neither is 4. | planned: PR C | `same-xin-mask`, `claim-mask-jia`, `rel-mask-ji` |
 | `SM-05` | Names are not combined | The node panel of `xin`. | Limit 0: 面具人 is not in the document. Limit all: the panel has a button for the pair `xin`–`mask`, and "other names" does not hold 面具人. | planned: PR F | `name-mask` |
 | `SM-06` | The line has its own style, and can be private too | Limit all. `same-xin-mask` is known by `jia` only. | An edge joins `xin` and `mask`, with the classes `kind-same-person` and `private`. | planned: PR E | `same-xin-mask` |
-| `SM-07` | The shape of a `same-person` claim | A `same-person` claim from an entity to a group, or one that is one-way. | Problem `same-person-shape`. | planned: PR B | hand-made |
+| `SM-07` | The shape of a `same-person` claim | A `same-person` claim from an entity to a group. | Problem `same-person-shape`. A `same-person` claim is always mutual and stores no direction (`DC-16`). | planned: PR B | hand-made |
 | `SM-08` | A character who does not know sees two unrelated nodes | Viewer `yi`: not in "known by" of `same-xin-mask`. Viewer `jia`: knows it since `ev-reveal`. | View of `yi`: no line between `xin` and `mask`. View of `jia` after `ev-reveal`: the line is drawn. | planned: later | `same-xin-mask` |
 | `SM-09` | One entity or two | The story shows a name change openly (梅茵 becomes 羅潔梅茵). In another universe the reader or a character takes two faces for two people (江戶川柯南 and 工藤新一). | The first is one entity with two names. The second is two entities and a `same-person` claim. | rule only | |
 | `SM-10` | Two entities are never joined in the admin page | The owner sees two entities that are the same person. | The page offers to add a `same-person` claim. It has no action that joins two entities into one. | planned: step 5 | |
@@ -171,7 +175,7 @@ of its own.
 | `GR-09` | A crowded ring | A ring holds more nodes than fit. | Groups fold into one frame with a count. A click opens it. | planned: step 8 | |
 | `GR-12` | The frame of an anchor group is always drawn | Limit all. Anchor: group `temple`. Group by none, then group by family. | Both times `temple` has a frame at the centre, with `bing` inside. | planned: PR E | `temple` |
 | `GR-10` | A group changes its name | Group `guild` is 測試公會 until `ev-leave`, then 新公會. `name-guild-new` and `ev-leave` are learned at `p1v2`. | Limit 0: the name is 測試公會. Limit 1: the name is 新公會, and `name-guild` is an ended name. The group panel shows it under other names in the ended block. | planned: PR C | `name-guild`, `name-guild-new`, `ev-leave` |
-| `GR-11` | A group with no visible main name is not shown | Hand-made. Group `g` learned at step 0. Its only main name is learned at step 1. Entity `a` has a membership of `g` learned at step 0. | Limit 0: `g` is not a node, and the membership is dropped. Limit 1: both are shown. | planned: PR C | hand-made |
+| `GR-11` | A group with no visible main name is not shown | Hand-made. Group `g` has a nickname learned at step 0. Its only main name is learned at step 1. Entity `a` has a membership of `g` learned at step 0. | Limit 0: `g` is not a node, and the membership is dropped. Limit 1: both are shown. | planned: PR C | hand-made |
 
 ## Levels and layout (LY)
 
@@ -245,7 +249,7 @@ of its own.
 | `SL-02` | An unknown value in the address | `d=9`, `m=x`, `g=x`. | Each falls back to its default. No error. | planned: PR F | |
 | `SL-03` | The anchor of a link is not visible to the receiver | Limit 0. The link has anchor `geng`, or the pair `jia`, `geng`. | The map uses the default anchor, `jia`, and shows a short notice. The notice does not name `geng`. See `SL-08` and `SL-09` for a hidden default anchor. | planned: PR F | `geng` |
 | `SL-04` | The same address gives the same map | Copy the address into a new tab. | The same map. | rule only | test universe |
-| `SL-05` | A link never carries the sender's limit | The sender has limit all. The receiver has limit 1. | The receiver sees the map at limit 1. Until step 3 the address has `l` as a test tool. Step 3 removes it. | planned: step 3 | |
+| `SL-05` | A link never carries the sender's limit | The sender has limit all and shares the address. The receiver has limit 1 saved on their device. | The address has no limit in it. An `l` in an address is ignored. The receiver sees the map at limit 1. A receiver with nothing saved sees the spoiler notice first. | planned: PR F | test universe |
 | `SL-06` | The playhead of a link is past the receiver's limit | The link has the playhead at step 3. The receiver has limit 1. | The playhead moves to step 1. | planned: step 3 | |
 | `SL-07` | What a link stores | A link made after step 3. | It stores universe, anchor, depth, line mode, group by, version, time mode and playhead. | planned: step 3 | |
 | `SL-08` | The default anchor is hidden too | Hand-made. The default anchor is learned at step 1. Entities `b` and `c` are learned at step 0. Limit 0. | The map uses `b`, the first entity the reader may see in id order, and shows a short notice. | planned: PR F | hand-made |
@@ -270,18 +274,20 @@ of its own.
 | `DC-13` | The shape of a snapshot | Any valid draft. | The snapshot parses with the `Snapshot` schema. It has no `stepTable` and no record-level `appliesTo`. Two builds with the same time are deep equal. | planned: PR B | hand-made |
 | `DC-14` | The test universe is valid | `data/test-universe/index.ts`. | It parses. `checkDraft` gives `[]`. The snapshot has 9 entities, 5 groups, 16 names, 28 claims, 7 events, 1 period and 1 order link. Every id named in this file exists. | planned: PR B | test universe |
 | `DC-15` | A snapshot file that cannot be used | The file is missing (404). The file has the wrong shape. | Errors `Snapshot "x" was not found` and `Snapshot "x" has the wrong shape`. | planned: PR E | hand-made |
+| `DC-16` | The claim kind decides the direction | An address with a `direction` field. A relationship with no `direction`. A thought, a `same-person` claim and a fact with no `direction`. | The first two do not parse. The others parse. In the snapshot they are one-way, mutual and none. A feeling on both sides is two claims, and the pair is marked "two ways, different" (`LN-09`). | planned: PR B | hand-made |
 
 ## Collection and admin (AD)
 
 | ID | Case | Given | Expected | Status | Test data |
 |---|---|---|---|---|---|
-| `AD-01` | The ingest function refuses a record with no proof | An agent sends a claim with no source, or with no certainty, or with no "reader learns at" in the reference version. | The record is rejected. | planned: step 6 | |
-| `AD-02` | Agents only propose | An agent sends a valid record. | It is saved as *proposed*. It is not in the public snapshot until the owner approves it. | planned: step 6 | |
+| `AD-01` | The ingest script refuses a record with no proof | An agent wrote a claim with no source, or with no certainty, or with no "reader learns at" in the reference version. The owner runs the ingest script. | `checkDraft` reports the problem. The record is not written to the database. | planned: step 6 | |
+| `AD-02` | Agents only propose | An agent wrote a valid record. The owner runs the ingest script. | It is saved as *proposed*. The publish script reads only approved records, so it is not in the public snapshot until the owner approves it. | planned: step 6 | |
 | `AD-03` | Only the owner approves | A request without the owner's login tries to approve or change a record. | The access rules refuse it. | planned: step 5 | |
-| `AD-04` | The source does not say who knows | An agent records a claim. The source does not say who knows it. | "Known by" stays empty. The agent does not guess. | planned: step 7 | |
+| `AD-04` | "Known by" is recorded only where the story treats it as important | An agent records an ordinary claim, and a claim that the story treats as a secret. | For the ordinary claim the agent does not search for who knows it, and leaves "known by" empty. For the secret it records who knows and since when. It never guesses. | planned: step 7 | |
 | `AD-05` | An agent meets two faces of one person | The reader or a character takes two faces for two people. | The agent proposes two entities and a `same-person` claim. It never proposes one entity. | planned: step 7 | |
 | `AD-06` | Agents write in their own words | An agent records a fact from a book. | The text is in its own words, with a source. Only very short quotes, such as a form of address. | planned: step 7 | |
-| `AD-07` | Preview before publishing | The owner opens the preview with a draft snapshot and sets the limit to a volume. | The real map opens behind login, with a clear banner. New, changed and removed items are marked. | planned: step 6 | |
-| `AD-08` | Restore | The owner restores an earlier numbered release. | The public snapshot is that release again. | planned: step 6 | |
+| `AD-07` | Preview before publishing | The owner opens the preview in the admin page. The draft snapshot is built in the browser. | List view: new, changed and removed items, with old and new values. Map view: the real map with a clear banner and no change marks. Clicking a list row opens the map view with that item selected. The limit can be set to any step. | planned: step 6 | |
+| `AD-08` | Restore | A published snapshot is wrong. | The owner reverts the commit of the snapshot file with git. The public snapshot is the earlier release again. The app has no restore feature. | planned: step 6 | |
 | `AD-09` | The database is paused | Supabase pauses the project after a week with no activity. | The public map still works, because visitors read the snapshot from the static host. | planned: step 6 | |
 | `AD-10` | A fan story is never saved and never a source | A reader generates a fan story with their own AI key. | The app does not save the story or the key. The story cannot become a claim. | planned: later | |
+| `AD-11` | Publishing from a second computer | The owner is at a computer that has no copy of the repo and no database key. | Review, editing and preview work in the admin page. Publishing does not: it is a script that needs the repo and the key. | planned: step 6 | |
