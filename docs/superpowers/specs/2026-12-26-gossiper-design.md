@@ -507,8 +507,23 @@ Certainty and "known by" already exist. The model does not need a redesign.
 | Every tie toward the anchor has ended | The entity has no level. It is treated like any entity with no path to the anchor: it is not drawn, at any depth. Its ended lines are not drawn either, because a line needs both ends on the map. |
 | Changing the anchor | The map rearranges with an animation. |
 
-An anchor can be an entity (one node at the centre), a relation (both entities at the
-centre) or a group (its frame at the centre).
+An anchor can be an entity (one node at the centre), a group (its frame at the centre)
+or a relation (both of its ends at the centre).
+
+A relation as the anchor. Any line on the map can be made the anchor. A line joins two
+entities, two groups, or an entity and a group.
+
+| Rule | Detail |
+|---|---|
+| Two entities | Both entities sit at the centre, side by side. Both are level 0. |
+| Two groups | Both group frames sit at the centre, side by side. The two groups and every current member of either group are level 0. |
+| An entity and a group | The entity sits beside the group's frame. The entity, the group and every current member of the group are level 0. |
+| Left and right | The end with the lower node key is on the left. The other end is on the right. |
+| Space between the two | The two frames never overlap. Their distance depends only on the number of members in each. |
+| An entity in both groups | It is drawn once, in the frame of the left group. In panels it is a member of both groups. |
+| Frames | Both anchor frames are always drawn, whatever "group by" says. A group with no current member the viewer may see gets the empty frame with its text (see below). The other group is drawn as normal. |
+| The line between the two | It is drawn and can be selected. |
+| The playhead | The two centres do not move when the playhead moves. They change only with the anchor, depth, "group by", version or the reader's limit. |
 
 A group anchor with no current member the viewer may see:
 

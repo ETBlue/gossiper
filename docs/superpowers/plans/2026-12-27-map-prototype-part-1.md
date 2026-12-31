@@ -1078,7 +1078,7 @@ Rules:
 ```ts
 export type Anchor =
   | { type: 'node'; ref: NodeRef }                    // an entity or a group
-  | { type: 'pair'; a: NodeRef; b: NodeRef }          // a relation
+  | { type: 'pair'; a: NodeRef; b: NodeRef }          // a relation: two entities, two groups, or an entity and a group
 
 export type Depth = 1 | 2 | 3 | 'all'
 
@@ -1095,14 +1095,19 @@ Rules:
    An entity with no path of such claims to the anchor gets no level, like any entity
    with no path. A `same-person` claim counts like any
    other claim. A `fact` has no `to`, so it joins nobody.
-2. Level 0: the anchor node. For a pair, both nodes. For a group anchor, the group and
-   every entity that is a member of it (from `visible.membership`).
+2. Level 0: the anchor node. For a group anchor, the group and every entity that is a
+   current member of it (from `visible.membership`). For a pair, both nodes, each by the
+   same rule. So a pair of two groups gives level 0 to both groups and to every current
+   member of either group. A pair of an entity and a group gives level 0 to the entity,
+   the group and every current member of the group. The order of `a` and `b` does not
+   matter.
 3. Levels come from a breadth-first search over neighbours, starting from the level 0
    entity nodes.
 4. A group gets the lowest level of its members that are in the result. A group with no
    member in the result is left out, unless it is the anchor.
 5. A claim between two groups does not make their members neighbours.
-6. If the anchor is not a visible node, the result is empty.
+6. If the anchor is not a visible node, the result is empty. For a pair: if one of the
+   two nodes is not visible, the result is empty.
 
 - [ ] **Step 1.** Write failing tests with the test universe, viewer `novel`:
 
@@ -1121,6 +1126,9 @@ Rules:
   | `SM-03` | 2 | `jia` | `'all'` | `xin` is left out. The reader has not learned `same-xin-mask`. |
   | `LY-01` | 0 | `bing` | 1 | `bing` 0, `yi` 1, `ding` 1. `jia` is left out. |
   | `LY-03` | 0 | pair `jia`, `yi` | 1 | `jia` 0, `yi` 0, `bing` 1, `mask` 1 |
+  | `LY-24` | `'all'` | pair group `shop`, group `guild` | 1 | Level 0: `shop`, `guild`, `yi`, `geng`, `wu`, `ji`. Level 1: `jia`, `bing`, `ding`, `mask`. `bing` is 1, not 0: it has left `shop`. `xin` is left out (level 2). Swapping `a` and `b` gives the same result. |
+  | `LY-24` | 0 | pair group `shop`, group `guild` | 1 | Level 0: `shop`, `guild`, `yi`, `bing`, `wu`, `ji`. Level 1: `jia`, `ding`. `geng` is not visible. |
+  | `LY-24` | 0 | pair group `shop`, group `temple` (no member yet) | 1 | Level 0: `shop`, `temple`, `yi`, `bing`. Level 1: `jia`, `ding`. |
   | `GR-02` | `'all'` | group `temple` | 1 | `temple` 0, `bing` 0, `yi` 1, `ding` 1. `jia` is left out: `fact-bing` joins nobody. |
   | `GR-03` | 0 | group `shop` | 1 | `shop` 0, `yi` 0, `bing` 0, `jia` 1, `ding` 1. `bing` is still in `shop`, because the reader has not learned `ev-move`. `geng` is not visible. |
   | `LY-04` | 0 | `geng` (not visible yet) | 1 | An empty result. In the app, `resolveAnchor` (Task 15) picks another anchor before this happens. |
@@ -1186,9 +1194,13 @@ export type Layout = {
   frames: Map<string, string[]>
   /** Level -> radius. */
   rings: Map<number, number>
+  /** Group id -> the centre of its frame. Only for a group that is the anchor or one end of a pair anchor. */
+  anchorCentres: Map<string, Point>
 }
 export const RING_GAP = 180
 export const MIN_NODE_GAP = 90
+/** Space between the two circles of a pair anchor that has at least one group. */
+export const PAIR_GAP = 270
 
 export function computeLayout(
   visible: Visible, levels: Map<string, number>, anchor: Anchor, groupBy: GroupBy,
@@ -1197,7 +1209,8 @@ export function computeLayout(
 
 Rules (design 4.3):
 
-1. **Frames.** When the anchor is a group, that group always has a frame, whatever
+1. **Frames.** When the anchor is a group, or a pair with one or two groups, each such
+   group is an anchor group. An anchor group always has a frame, whatever
    `groupBy` is, also when it has no visible member. Its frame holds its members, and
    they are in no other frame. Its members are its current members in `visible.membership`.
    With no current member, `frames` holds the group id with an empty list. This covers
@@ -1207,12 +1220,30 @@ Rules (design 4.3):
    lower `learnAt`; on a tie the lower group id). Step 3 changes the order to in-world
    joining order. Entities with no group of kind K, and all entities when
    `groupBy` is `'none'`, belong to the frame `""` (no frame is drawn for it).
-2. **Level 0.** One node: `(0, 0)`. A pair: `(-45, 0)` and `(45, 0)`, ordered by node key.
+2. **Level 0.** One node: `(0, 0)`. A pair of two entities: `(-45, 0)` and `(45, 0)`,
+   ordered by node key.
    A group anchor with n members: on a circle of radius `45 / sin(π / n)` for n ≥ 2, first
    member at angle `-π/2`, ordered by node key. A group anchor with 1 member: the member
    is at `(0, 0)`. A group anchor with 0 members: the layout has no positions and no
    rings, and `frames` has one key, the group id, with an empty list. The empty frame is
-   drawn at `(0, 0)` (Task 13). It is not an empty layout.
+   drawn at `(0, 0)` (Task 13). It is not an empty layout. `anchorCentres` holds the
+   group id with `(0, 0)`.
+
+   **A pair with at least one group.** Call the two ends "first" and "second" by node
+   key order, as in the pair key. The first is on the left.
+
+   | Step | Rule |
+   |---|---|
+   | Members of each end | An entity end has one member: itself. A group end has its current members that are level 0. An entity that belongs to both ends is placed once: in the entity end when one end is that entity, else in the first group. It is taken out of the other end's list. |
+   | Radius of each end | By its list: `45 / sin(π / n)` for n ≥ 2, and 0 for n of 0 or 1. Call them `r1` and `r2`. |
+   | Centres | The distance between the two centres is `d = r1 + r2 + PAIR_GAP`. The first centre is `(-d / 2, 0)`. The second is `(d / 2, 0)`. |
+   | Members | Around the centre of their end, by the group anchor rule above: one member at the centre, or n members on the circle, first at angle `-π/2`, ordered by node key. |
+   | `frames` | Each group end is a key, with its list. The list can be empty. |
+   | `anchorCentres` | Each group end, with its centre. |
+
+   `PAIR_GAP` is 270 because an empty frame is 240 wide (Task 14). So two empty frames
+   side by side still have 30 between them. The centres depend only on the member lists.
+   So they change only with the anchor, depth, group by, version or the reader's limit.
 3. **Sectors.** List the frames that have at least one node at level ≥ 1. Sort by frame id,
    with `""` last. Each frame's weight is the largest number of its nodes on any one ring.
    The full circle is shared in proportion to weight. The first sector starts at `-π/2`
@@ -1223,9 +1254,11 @@ Rules (design 4.3):
 5. **Radius.** Ring L starts at `L × RING_GAP`. If any two neighbours on the ring would be
    closer than `MIN_NODE_GAP`, raise the radius until they are not. A ring is never less
    than `RING_GAP` beyond the ring before it. Ring 1 is at least the level 0 radius plus
-   `RING_GAP`. The level 0 radius is 0 for one node, 45 for a pair, 0 for a group anchor
-   with 0 or 1 member, and the circle radius of rule 2 for a group anchor with 2 or more
-   members. So a large anchor group pushes ring 1 outward.
+   `RING_GAP`. The level 0 radius is 0 for one node, 45 for a pair of two entities, 0 for a
+   group anchor with 0 or 1 member, and the circle radius of rule 2 for a group anchor
+   with 2 or more members. For a pair with at least one group it is
+   `d / 2 + max(r1, r2)`: the radius of the smallest circle around `(0, 0)` that holds
+   both circles. So a large anchor group pushes ring 1 outward.
 6. **No random part.** The same input gives the same output. In this plan the inputs of
    the whole map are: anchor, depth, group by, version, the reader's limit and line mode.
    Step 3 adds the playhead.
@@ -1250,7 +1283,12 @@ playhead. Then moving the playhead does not change a node's direction.
   | `LY-08` | Hand-made: anchor `a`. Families `fam-1` (members `b1`, `b2`) and `fam-2` (members `c1`, `c2`). All four are at level 1. `groupBy: 'family'`. | Sort the 4 nodes of ring 1 by angle. The two nodes of `fam-1` are next to each other, and so are the two of `fam-2`. The angle range of `fam-1` and the angle range of `fam-2` do not overlap. |
   | `LY-08` | Test universe, `groupBy: 'family'` | Frame `house-a` holds `jia` and `yi`. Frame `house-b` holds `ding` and `wu`. |
   | `LY-08` | `groupBy: 'family'` | A node keeps the same angle (within 0.001) whether depth is 2 or 3, when no frame's weight changes between the two. Build a small hand-made case for this. |
-  | `LY-09` | Pair anchor | The two nodes are at `(-45, 0)` and `(45, 0)` |
+  | `LY-09` | Pair anchor of two entities | The two nodes are at `(-45, 0)` and `(45, 0)` |
+  | `LY-25` | Test universe, `'all'`, pair anchor `shop`, `guild`, depth 1, `groupBy: 'none'` | The pair key is `group:guild\|group:shop`, so `guild` is on the left. `r1` and `r2` are 45, and `d` is 360. `anchorCentres`: `guild` `(-180, 0)`, `shop` `(180, 0)`. Positions: `ji` `(-180, -45)`, `wu` `(-180, 45)`, `geng` `(180, -45)`, `yi` `(180, 45)`. `frames`: `guild` holds `ji` and `wu`, `shop` holds `geng` and `yi`. `rings.get(1)` is 405 (180 + 45 + `RING_GAP`). `jia`, `bing`, `ding` and `mask` are on ring 1. |
+  | `LY-25` | The same, limit 1 | `shop` has 3 members here (`bing`, `geng`, `yi`), because the reader has not learned that `bing` left. `r2` is about 51.96 and `d` is about 366.96. `anchorCentres`: `guild` at about `(-183.48, 0)`, `shop` at about `(183.48, 0)`, within 0.01. The centres differ from the row above only because the reader's limit changed a member list. |
+  | `LY-25` | Test universe, limit 0, pair anchor `shop`, `temple` (no member yet), depth 1 | `shop` is first. `r1` is 45, `r2` is 0, `d` is 315. `anchorCentres`: `shop` `(-157.5, 0)`, `temple` `(157.5, 0)`. `bing` `(-157.5, -45)`, `yi` `(-157.5, 45)`. `frames`: `shop` holds `bing` and `yi`, `temple` holds nothing. `rings.get(1)` is 382.5 (157.5 + 45 + `RING_GAP`). |
+  | `LY-25` | Hand-made: groups `g1` (members `a`, `b`) and `g2` (members `b`, `c`), pair anchor `g1`, `g2` | `b` has one position, in the circle of `g1`. `frames`: `g1` holds `a` and `b`, `g2` holds `c`. `a` `(-157.5, -45)`, `b` `(-157.5, 45)`, `c` `(157.5, 0)`. |
+  | `LY-25` | Hand-made: entity `e` and group `g` (members `m1`, `m2`), pair anchor `e`, `g` | The pair key is `entity:e\|group:g`, so `e` is on the left. `e` `(-157.5, 0)`, `m1` `(157.5, -45)`, `m2` `(157.5, 45)`. `anchorCentres` has only `g`, at `(157.5, 0)`. |
   | `LY-09` | Group anchor with 3 members (hand-made) | The three are at the same distance from the centre, and at least `MIN_NODE_GAP - 0.001` apart |
   | `LY-10` | 40 hand-made nodes on ring 1 | `rings.get(1) > RING_GAP`, and `rings.get(2) - rings.get(1) >= RING_GAP` |
   | `LY-20` | Hand-made: a group anchor with 12 members, and 1 node at level 1 | The 12 members are on a circle of radius `45 / sin(π / 12)` (about 173.9). `rings.get(1)` is at least that radius plus `RING_GAP` (about 353.9). |
@@ -1339,14 +1377,14 @@ Rules:
    also is a key of `layout.frames`. That is: it has a member on the map, and its kind is
    the chosen `groupBy` kind or it is the anchor. An anchor group is always drawn, also
    with no current member (none is visible, or every visible member has left): then its `frame` node has the extra class `empty`, the
-   position `(0, 0)` and level 0, and it is the only element. The key `""` is not a group. A claim between two groups is
+   position from `layout.anchorCentres` and level 0. For a single group anchor it is the only element. A pair anchor has one or two anchor groups, and each follows this rule on its own. A frame whose list in `layout.frames` is empty, but whose group has a current visible member (every member sits in the other anchor frame), gets the same position and fixed size, without the class `empty` and without the text. The key `""` is not a group. A claim between two groups is
    drawn only when both groups are drawn. Only claims whose two ends are both drawn, and that
    pass the `kinds` and `certainties` filters, are drawn. Membership claims and facts are
    never drawn as lines. A fact has no second end.
 2. **Node data:** `id` (the node key), `label` (the `zh-TW` name), `ja`, `level`, `size`
    (30 + 6 × the square root of importance, at most 70). Classes: `entity` or `frame`, and
-   `anchor` only for the nodes the anchor names: the one entity, the two entities of a
-   pair, or the anchor group's frame. Other level 0 nodes do not get it. For example with
+   `anchor` only for the nodes the anchor names: the one entity, the anchor group's
+   frame, or the two ends of a pair (an entity node or a group's frame each). Other level 0 nodes do not get it. For example with
    anchor `jia`, the frame of `house-a` is level 0 and has no `anchor` class. With anchor
    group `temple`, `bing` is level 0 and has no `anchor` class.
 3. **Lines hold claims.** Every edge holds one or more claims. Their ids are in
@@ -1474,6 +1512,8 @@ task use any clear placeholder colours, as named constants at the top of `style.
   | `LN-07` | Depth 1 | No node for `bing`, and no edge that touches `bing` |
   | `GR-08` | `groupBy: 'family'` | A `frame` node exists for `house-a` and for `house-b`. No `frame` node for `shop`, `guild` or `temple`, and no edge for `claim-group-group`. |
   | `GR-08` | `groupBy: 'none'` | No `frame` node at all, and no edge for `claim-group-group` |
+  | `GR-13` | Pair anchor `shop`, `guild`, depth 1, `groupBy: 'none'`, then `groupBy: 'family'`, single mode | Both times `frame` nodes exist for `shop` and `guild`, both with the class `anchor` and neither with `empty`. An edge with id `group:guild\|group:shop` joins the two frames and holds `claim-group-group`. No entity node has the class `anchor`. With `selected` set to that id, the edge has the class `selected`. |
+  | `GR-13` | Limit 0, pair anchor `shop`, `temple`, depth 1 | The frame of `temple` has the classes `anchor` and `empty`, at `(157.5, 0)`. The frame of `shop` has `anchor` and not `empty`. There is no edge between the two frames: no claim joins them. |
   | `GR-12` | Anchor group `temple`, depth 1, `groupBy: 'none'`, then `groupBy: 'family'` | Both times a `frame` node exists for `temple`, with the class `anchor`, and `bing` is inside it |
   | `LY-21` | Anchor group `temple`, depth 1 | `bing` is level 0 and does not have the class `anchor`. Only the frame of `temple` has it. |
   | `LY-21` | Anchor `jia`, `groupBy: 'family'` | The node of `jia` has the class `anchor`. The frame of `house-a` is level 0 and does not have it. No other node has it. |
@@ -1564,7 +1604,7 @@ type Props = {
 ```ts
 export type Settings = {
   universeId: string          // u
-  anchor: Anchor | null       // a    "entity:jia", "group:shop", or "entity:jia~entity:yi" for a pair
+  anchor: Anchor | null       // a    "entity:jia", "group:shop", or two node keys joined with "~" for a pair: "entity:jia~entity:yi", "group:guild~group:shop"
   depth: Depth                // d    "1" | "2" | "3" | "all"
   lineMode: LineMode          // m    "single" | "multiple"
   groupBy: GroupBy            // g
@@ -1598,7 +1638,7 @@ with their controls (see "What this plan changes from the design").
 
 | Order | Anchor | `replaced` |
 |---|---|---|
-| 1 | The wanted anchor, when it is a visible node. For a pair: when both nodes are visible. For a group: when the group is visible, also when no member of it is visible. | `false` |
+| 1 | The wanted anchor, when it is a visible node. For a pair: when both nodes are visible. The two nodes of a pair can be two entities, two groups, or an entity and a group, and a pair with a hidden node is handled the same way for all three: go to row 2. For a group: when the group is visible, also when no member of it is visible. | `false` |
 | 2 | The universe's default anchor, when it is visible | `true`, or `false` when the wanted anchor was `null` |
 | 3 | The first visible entity, in id order | `true` |
 | 4 | `null`, when no entity is visible | `true` |
@@ -1632,6 +1672,9 @@ back button goes to the last anchor. It listens to `popstate`.
   | `SL-03` | Test universe, `novel`, limit 0, wanted anchor `entity:geng` | `resolveAnchor` gives anchor `jia` and `replaced: true` |
   | `SL-03` | The same, wanted pair `entity:jia~entity:geng` | Anchor `jia` and `replaced: true` |
   | `SL-03` | The same, wanted anchor `null` or `entity:bing` | The default anchor or `bing`, and `replaced: false` |
+  | `SL-11` | `a=group:guild~group:shop`, and `a=entity:jia~group:shop`, each through `parseSettings` then `formatSettings` then `parseSettings` | The anchor is a pair with those two node refs each time. `a=group:guild~nokey` gives anchor `null`. |
+  | `SL-11` | Test universe, `novel`, `'all'`, wanted pair `group:guild~group:shop`. Then limit 0, wanted pair `group:shop~group:temple`. | Both times the wanted pair and `replaced: false`. A visible group with no visible member is accepted. |
+  | `SL-11` | Hand-made snapshot: group `g2` has its only name learned at step 1. Limit 0, wanted pair `group:g1~group:g2`. | The default anchor and `replaced: true`, as for a pair of entities with a hidden entity (`SL-03`) |
   | `SL-10` | Test universe, `novel`, limit 0, wanted anchor `group:temple` (visible, no visible member) | Anchor group `temple` and `replaced: false`. No fallback to `jia`. |
   | `SL-08` | Hand-made snapshot: the default anchor `z` is learned at step 1. Entities `c` and `b` are learned at step 0. Limit 0, wanted anchor `null`. | Anchor `b` (the first visible entity in id order) and `replaced: true` |
   | `SL-09` | Hand-made snapshot: every entity is learned at step 1. Limit 0. | `anchor: null` and `replaced: true` |
@@ -1817,6 +1860,7 @@ Rules for all panels:
   | `PN-11` | Node, `geng` | limit 1, anchor `jia`. `geng` is not on the map. | The panel opens and shows 測試庚. It has the "設為中心" button. Clicking it calls `update` with the anchor `entity:geng`. |
   | `PN-11` | Node, `ji` | limit 1, anchor `jia`. `ji` is not on the map. | The panel opens and shows 測試己. `claim-ended`'s label is inside the ended block. |
   | `PN-06` | Any | click "設為中心" | `update` is called with the right anchor. For a line it is the pair. |
+  | `SL-11` | Line, `shop`–`guild` | `selected` is `group:guild\|group:shop`. Click "設為中心". | The panel lists `claim-group-group`. `update` is called with the pair anchor of group `guild` and group `shop`. |
 
 - [ ] **Step 2.** Run, see them fail. **Step 3.** Write the components. **Step 4.** Run,
   see them pass.
@@ -1833,8 +1877,8 @@ Rules for all panels:
 - [ ] **Step 3.** Check by hand with `pnpm dev`, and save a screenshot for each row:
 
   These checks are not code tests. The rows with a case ID have the status `rule only` in
-  `docs/edge-cases.md`. Six exceptions have code tests too, and their rows here check the
-  same case on screen: `LY-22` and `LY-23` (Task 13), `SL-03` (Task 15), `SP-11`, `SL-05`
+  `docs/edge-cases.md`. Seven exceptions have code tests too, and their rows here check the
+  same case on screen: `LY-22` and `LY-23` (Task 13), `SL-03` and `SL-11` (Task 15), `SP-11`, `SL-05`
   and `PN-11` (Tasks 16 and 17).
 
   | Case ID | Do | See |
@@ -1842,6 +1886,7 @@ Rules for all panels:
   | | Open the page. Choose "everything" in the spoiler notice. | `jia` in the centre, depth 2. 6 entity nodes: `jia`, `yi`, `mask`, `ji`, `bing`, `xin`. A `same-person` line joins `xin` and `mask`. It is dashed. The `mask`–`ji` line is dashed too. |
   | | Set depth to 1, then all | Nodes leave and come back. With all, `ding` and `wu` are added. `wu` is on ring 4. `geng` never shows. |
   | | Double tap `bing`, depth 1 | `bing` in the centre. `jia` is gone. |
+  | `SL-11` | Group by company. Double tap the line between the frames of `shop` and `guild`. Then set group by to none. | Both frames sit at the centre, `guild` on the left and `shop` on the right, with their members inside. The line between them is still drawn. Both frames stay when group by is none. |
   | `PN-07` | Press the browser's back button | `jia` is the anchor again |
   | | Group by family | Frames appear. Members sit together. |
   | | Tap a frame | The group panel opens |
