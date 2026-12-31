@@ -486,7 +486,7 @@ Certainty and "known by" already exist. The model does not need a redesign.
 - **Group frames:** the "group by" selector picks which kind of group draws the frames,
   because an entity belongs to several groups at once. One exception: when a group is the
   anchor, its frame is always drawn, also when its kind is not the chosen kind, and also
-  when the viewer may see no member of it (see 4.3).
+  when it has no current member the viewer may see (see 4.3).
 - **Group lines:** claims between groups are drawn between frames. A group has a frame
   only when its kind is the kind chosen in "group by", or when it is the anchor. So a claim between two groups is
   drawn only when both groups have a frame.
@@ -510,14 +510,14 @@ Certainty and "known by" already exist. The model does not need a redesign.
 An anchor can be an entity (one node at the centre), a relation (both entities at the
 centre) or a group (its frame at the centre).
 
-A group anchor with no visible member:
+A group anchor with no current member the viewer may see:
 
 | Rule | Detail |
 |---|---|
-| When it happens | The viewer may see the group, but no member of it inside the reader's limit and the chosen version. |
+| When it happens | The viewer may see the group, and one of these holds. The viewer may see no member of it inside the reader's limit and the chosen version. Or every member the viewer may see has left the group. |
 | The anchor is accepted | The map does not fall back to the default anchor, and it shows no "anchor replaced" notice. |
 | What the map shows | The empty frame of the group at the centre, with its name. Nothing else is drawn. |
-| The explanation | A short text inside the frame says why it is empty: no member of this group is visible inside your reading limit in this version. |
+| The explanation | A short text inside the frame. It is one text, true in both cases: this group has no current member you can see. |
 
 Further rules:
 
@@ -537,7 +537,7 @@ Shared links:
 | The anchor is not visible to the receiver | The map uses the universe's default anchor and shows a short notice. |
 | The default anchor is not visible either | The map uses the first entity the reader may see, in id order, and shows a short notice. |
 | The reader may see no entity at all | The map is empty and shows a notice. This is the only case where the map draws nothing at all. |
-| The anchor is a group with no visible member | The anchor is kept. The map shows the empty frame with a short text (see above). This is not a fallback case. |
+| The anchor is a group with no current member the viewer may see | The anchor is kept. The map shows the empty frame with a short text (see above). This is not a fallback case. |
 | The playhead is past the receiver's limit | The playhead moves to the limit. |
 
 ### 4.4 Timeline control
@@ -576,10 +576,16 @@ The spoiler filter uses "reader learns at" in both modes.
   | "Related events" | Under each claim | The claim's own related events (3.2): the events that back this claim. Only the events the viewer may see. |
   | "Events with both" | At the end of the panel | Every visible event in which both entities take part, in order. |
 
+  Until step 3, every list of events in a panel is ordered by record ID. This is a
+  temporary rule, because the in-world order is built in step 3. From step 3 the lists
+  follow the time mode: volume order or in-world order.
+
+
   An event can be in both lists.
 - When the line panel is opened from
   a line of one kind in multiple mode, that kind is highlighted and scrolled into view.
-- The group panel lists members, the group's claims and its events.
+- The group panel lists current members, the group's claims and its events. Members who
+  have left, as the viewer sees it, are listed in the folded ended block.
 - A panel also opens for a visible entity or group that is not on the map (see 4.2). The
   map does not change then.
 - The profile page shows names over time, groups over time, facts, a small graph of the
