@@ -59,6 +59,8 @@ Pass these down in every subagent brief.
 | In-world time can differ per version (3.7) | In-world time per version is not in this plan. Each record has one value for all versions. | No sample data needs it yet. It is added when a second version has data that needs it. |
 | A shared link stores universe, anchor, depth, line mode, "group by", version, time mode and playhead (4.3) | The address stores universe, anchor, depth, line mode and "group by". It also stores the two filters and the selected item. Version, time mode and playhead are added with their controls. | The version selector and the playhead are not in this plan. |
 | A panel shows the "known by" list, with the label "assumed" when the list is empty (3.6, 4.5) | Panels show only a "private" mark. The list and the "assumed" label are not in this plan. They are built in step 3. | The assumed rule needs "at that time", so it needs the time ordering. |
+| The main claim sort has a key "latest in-world start first" (4.2) | Sort key 4 is skipped until step 3. The sort goes from key 3 to key 5. | There is no in-world order before step 3. |
+| The Cytoscape test is at the start of step 2 (5) | The Cytoscape test is Task 12, in PR E, after the view logic and the layout. | The test needs no code of this plan, but its answers are needed only when the map is drawn. Tasks 3 to 11 do not depend on Cytoscape. |
 | A new claim kind is a new row, not a code change (3.2) | The lists of claim kinds, group kinds and relationship types are `z.enum` lists in code. A new kind is a code change. | There is no database and no admin page until step 5. Until then the lists live in code. |
 | Panels have a switch "at this moment" or "everything up to my limit" (4.5) | No switch. Panels list current items first and ended items folded below. | The switch needs the playhead (step 3). |
 
@@ -69,7 +71,9 @@ these are not changes.
 How this plan shows time without a playhead: the map shows everything the viewer knows,
 up to a fixed reader's limit. This is the volume order rule of design 3.4 with the
 playhead at the limit. A record has started when the reader has learned it. It has ended
-when the reader has learned its end. Ended claims are grey.
+when the reader has learned its end. A line, or a part of a line, is grey only when all
+of its claims have ended. An entity whose every tie toward the anchor has ended has no
+level and is not drawn.
 
 ## Not in this plan
 
@@ -240,13 +244,13 @@ Model rules that come from the design. Every task in this PR follows them.
 
 | Rule | Detail | Design |
 |---|---|---|
-| No persona, no merging | Every face is its own entity and always one node. Two entities that are one person are linked by a claim of kind `same-person`. | 3.6 |
+| Faces are never merged | Every face is its own entity and always one node. Two entities that are one person are linked by a claim of kind `same-person`. | 3.6 |
 | No "secret" kind | `knownBy` is the only way to say who knows what. A claim about one entity alone has kind `fact` and no `to`. | 3.2, 3.6 |
 | Two version roles | `isReference`: fixed, step tables point to it, every record that applies to it needs a `learnAt` in it. `isDefault`: what a new visitor sees first. Exactly one of each. One version can have both. | 3.7 |
 | Time bounds are in-world | `happensFrom`, `happensUntil`, `usedFrom`, `usedUntil` and `since` are an event, a period or a fuzzy date. Never a step. A bound that is a period or a date can have its own `learnAt`. | 3.4 |
 | Certainty and sources | Every claim, event, name and order link has `certainty` and at least one source. There is no default value. Entities and groups have neither. A `knownBy` entry may leave both out. Then `buildSnapshot` copies them from its record. | 3.1 |
 | Japanese original | Every name and every label of a form of address must have `ja`. Other text may have it. | 2 |
-| Time basis | A claim and an event have `timeBasis`: `stated` or `estimated`. Missing means `stated`. Reading order is never used as in-world time. An event is undated only when it has no `date`, no `periodId` and no order link. | 3.4 |
+| Time basis | Name bounds (`usedFrom`, `usedUntil`) and `since` have no mark. A claim, an event and an order link have `timeBasis`: `stated` or `estimated`. Missing means `stated`. Reading order is never used as in-world time. An event is undated only when it has no `date`, no `periodId` and no order link. | 3.4 |
 | Computed version info | An entity and a group store no `learnAt` and no `appliesTo`. `buildSnapshot` computes both from their names: learned at the earliest position of a name, and in every version where a name applies. | 3.1, 3.7 |
 | Direction by kind | Only `relationship` and `other` store `direction`. Every other kind has a fixed direction. A feeling on both sides is two claims. | 3.2 |
 | Group names | A group has no plain `name` field. Its names are `Name` records with `owner` set to the group. So a group has names over time, and a group with no visible main name is not visible. | 3.1, 3.3 |
@@ -472,7 +476,7 @@ Model rules that come from the design. Every task in this PR follows them.
     participants: z.array(z.object({ ref: NodeRef, role: Text.optional() })).min(1),
     date: FuzzyDate.optional(),
     periodId: Id.optional(),
-    /** For date, periodId and the order links of this event. */
+    /** For date and periodId. An order link has its own mark. */
     timeBasis: TimeBasis.default('stated'),
     ...Reviewable,
   })
@@ -482,9 +486,13 @@ Model rules that come from the design. Every task in this PR follows them.
     start: FuzzyDate.optional(), end: FuzzyDate.optional(),
   })
 
-  /** Hidden from a viewer while either of its two events is hidden. So it has no learnAt. */
+  /**
+   * Hidden from a viewer while either of its two events is hidden. So it has no learnAt.
+   * It has its own timeBasis, so there is no question which of its two events holds it.
+   */
   export const OrderLink = z.object({
     id: Id, a: Id, relation: z.enum(['before', 'after', 'same-time']), b: Id,
+    timeBasis: TimeBasis.default('stated'),
     certainty: Certainty, sources: z.array(SourceRef).min(1), appliesTo: AppliesTo,
   })
 
@@ -550,7 +558,7 @@ export function checkDraft(draft: DraftUniverse): DraftProblem[]
   | `DC-10` | `self-claim` | A claim's `from` and `to` are the same node |
   | `DC-11` | `group-cycle` | `parentId` of groups or periods forms a loop |
 
-  Two more tests, for drafts that must give `[]`:
+  Three more tests:
 
   | Case ID | Draft | Expected |
   |---|---|---|
@@ -666,9 +674,10 @@ in `docs/edge-cases.md` and a test, in one commit.
 A record learned at `p2v2` has no position in `comic` (`null`), because no `comic` step maps
 to `p2v2` or later.
 
-**Entities: 9.** Each has one name of kind `main`, with id `name-<entity id>`. An entity
-has no `learnAt` of its own. It is learned where its first name is learned. Every name is
-learned at `p1v1`, except the name of `geng`. With the 5 group names and the 2 new names
+**Entities: 9.** Each has a name of kind `main` with id `name-<entity id>`. `yi` has a
+second main name, `name-yi-new`. An entity has no `learnAt` of its own. It is learned
+where its first name is learned. Every `name-<entity id>` is learned at `p1v1`, except
+`name-geng` (`p1v2`). `name-yi-new` is learned at `p2v1`. With the 5 group names and the 2 new names
 below, the universe has 16 names.
 
 | Id | Main name | Note |
@@ -683,8 +692,9 @@ below, the universe has 16 names.
 | `xin` | 測試辛 | Tied to nobody until `same-xin-mask` |
 | `mask` | 面具人 | The same person as `xin`. An entity of its own, with a main name of its own. |
 
-**Groups: 5.** Each has one name of kind `main`, with id `name-<group id>`, learned at
-`p1v1`. So every group is learned at `p1v1`. A group has no plain `name` field.
+**Groups: 5.** Each has a name of kind `main` with id `name-<group id>`, learned at
+`p1v1`. So every group is learned at `p1v1`. `guild` has a second main name,
+`name-guild-new`, learned at `p1v2`. A group has no plain `name` field.
 
 | Id | Kind | Main name |
 |---|---|---|
@@ -707,7 +717,8 @@ below, the universe has 16 names.
 | `ev-move` | `bing` | `p2v1` | The group change of `bing` |
 
 Every event except `ev-undated` and `ev-adoption` has a `date`. Every record except
-`ev-adoption` has `timeBasis` `'stated'` (left out in the data).
+`ev-adoption` has `timeBasis` `'stated'` (left out in the data). This holds for
+`order-leave` too: an order link has a `timeBasis` of its own.
 
 **Periods: 1.** `period-early` (測試早期), with no parent, no start and no end.
 
@@ -1073,7 +1084,8 @@ Rules:
   | `LY-01` | 0 | `jia` | 1 | Entities: `jia` 0, `yi` 1, `mask` 1. Nothing else. Not `bing`, not `xin`. |
   | `GR-05` | 0 | `jia` | 1 | Groups: `house-a` 0 (members `jia` and `yi`), `shop` 1 (member `yi`). `house-b`, `guild` and `temple` are left out. |
   | `LY-01` | 0 | `jia` | 2 | adds `bing` 2 |
-  | `LY-02`, `GR-04` | 0 | `jia` | `'all'` | `ding` 3, `wu` 4, `ji` 5. `xin` is left out (no tie). `geng` is left out (not visible). `wu` is 4, not 2: `claim-group-group` does not join `yi` and `wu`. |
+  | `LY-02` | 0 | `jia` | `'all'` | `ding` 3, `wu` 4, `ji` 5. `xin` is left out (no tie). `geng` is left out (not visible). |
+  | `GR-04` | 0 | `jia` | `'all'` | A second test, with its own ID: `wu` is 4, not 2. `claim-group-group` joins `shop` and `guild`, and it does not join `yi` and `wu`. |
   | `LY-19` | 1 | `jia` | `'all'` | `wu` 4. `ji` is left out: `claim-ended` has ended, and it was the only tie of `ji`. At limit 0 (row above) the end is not visible and `ji` is 5. |
   | `LY-05` | `'all'` | `jia` | `'all'` | `ji` 1, `ding` 3, `wu` 4. `wu` is not 2: it moved outward, to the level its other ties give. |
   | `GR-06` | 1 | `jia` | `'all'` | `geng` is visible and is left out. Its membership of `shop` is not a tie. |
@@ -1180,7 +1192,9 @@ Rules (design 4.3):
    from angle S, node i sits at `S + A × (i + 0.5) / k`.
 5. **Radius.** Ring L starts at `L × RING_GAP`. If any two neighbours on the ring would be
    closer than `MIN_NODE_GAP`, raise the radius until they are not. A ring is never less
-   than `RING_GAP` beyond the ring before it.
+   than `RING_GAP` beyond the ring before it. Ring 1 is at least the level 0 radius plus
+   `RING_GAP`. The level 0 radius is 0 for one node, 45 for a pair, and the circle radius
+   of rule 2 for a group anchor. So a large anchor group pushes ring 1 outward.
 6. **No random part.** The same input gives the same output. In this plan the inputs of
    the whole map are: anchor, depth, group by, version, the reader's limit and line mode.
    Step 3 adds the playhead.
@@ -1207,6 +1221,7 @@ playhead. Then moving the playhead does not change a node's direction.
   | `LY-09` | Pair anchor | The two nodes are at `(-45, 0)` and `(45, 0)` |
   | `LY-09` | Group anchor with 3 members (hand-made) | The three are at the same distance from the centre, and at least `MIN_NODE_GAP` apart |
   | `LY-10` | 40 hand-made nodes on ring 1 | `rings.get(1) > RING_GAP`, and `rings.get(2) - rings.get(1) >= RING_GAP` |
+  | `LY-20` | Hand-made: a group anchor with 12 members, and 1 node at level 1 | The 12 members are on a circle of radius `45 / sin(π / 12)` (about 173.9). `rings.get(1)` is at least that radius plus `RING_GAP` (about 353.9). |
   | `LY-11` | Hand-made snapshot: entity `a` has a membership of family `fam-2` learned at step 0 and of family `fam-1` learned at step 1. `selectVisible` at limit 1, then `groupBy: 'family'`. | `membership` of `a` is `['fam-2', 'fam-1']`. `a` is in the frame of `fam-2` and not in the frame of `fam-1`. |
   | `LY-11` | The same, but both memberships are learned at step 0 | `membership` of `a` is `['fam-1', 'fam-2']` (lower group id first). `a` is in the frame of `fam-1`. |
   | `LY-12` | Empty `levels` | Empty layout, no throw |
@@ -1297,7 +1312,10 @@ Rules:
    never drawn as lines. A fact has no second end.
 2. **Node data:** `id` (the node key), `label` (the `zh-TW` name), `ja`, `level`, `size`
    (30 + 6 × the square root of importance, at most 70). Classes: `entity` or `frame`, and
-   `anchor` for level 0.
+   `anchor` only for the nodes the anchor names: the one entity, the two entities of a
+   pair, or the anchor group's frame. Other level 0 nodes do not get it. For example with
+   anchor `jia`, the frame of `house-a` is level 0 and has no `anchor` class. With anchor
+   group `temple`, `bing` is level 0 and has no `anchor` class.
 3. **Lines hold claims.** Every edge holds one or more claims. Their ids are in
    `claimIds`, sorted. The `kinds` and `certainties` filters are applied to claims first.
    The claims that are left are then put on lines. Every edge has `source` (the first
@@ -1413,6 +1431,8 @@ task use any clear placeholder colours, as named constants at the top of `style.
   | `GR-08` | `groupBy: 'family'` | A `frame` node exists for `house-a` and for `house-b`. No `frame` node for `shop`, `guild` or `temple`, and no edge for `claim-group-group`. |
   | `GR-08` | `groupBy: 'none'` | No `frame` node at all, and no edge for `claim-group-group` |
   | `GR-12` | Anchor group `temple`, depth 1, `groupBy: 'none'`, then `groupBy: 'family'` | Both times a `frame` node exists for `temple`, with the class `anchor`, and `bing` is inside it |
+  | `LY-21` | Anchor group `temple`, depth 1 | `bing` is level 0 and does not have the class `anchor`. Only the frame of `temple` has it. |
+  | `LY-21` | Anchor `jia`, `groupBy: 'family'` | The node of `jia` has the class `anchor`. The frame of `house-a` is level 0 and does not have it. No other node has it. |
   | `GR-08` | `groupBy: 'company'` | `frame` nodes exist for `shop` and `guild`. `claim-group-group` gives an edge between the two frame nodes. |
   | `LY-07` | Called twice | Deep equal |
 
@@ -1633,7 +1653,7 @@ The saved value is a step id, not an index. So it stays right when steps are add
   | `SP-11` | In the notice, choose `p1v2` | `storage` has `p1v2` under `limitKey('test-universe', 'novel')`. `loadLimit` gives 1. The notice closes and the map is drawn with limit 1. |
   | `SP-11` | In the notice, choose "everything" | `storage` has `all`. `loadLimit` gives `'all'`. |
   | `SP-11` | The saved value is `p9v9`, which is not a step of `novel` | `loadLimit` gives `null`. The notice is shown again. |
-  | `SP-14` | A limit of 1 is saved. In the top bar selector, choose `p1v1`. | `storage` has `p1v1`. The map is drawn with limit 0: `geng` is gone. |
+  | `SP-14` | The limit `'all'` is saved. Anchor `jia`, depth 2: 6 entity nodes (`jia`, `yi`, `mask`, `ji`, `bing`, `xin`). In the top bar selector, choose `p1v1`. | `storage` has `p1v1`. The map is drawn with limit 0: `ji` and `xin` are gone. 4 entity nodes are left (`jia`, `yi`, `mask`, `bing`). |
   | `SP-14` | The top bar selector | Lists the 4 steps of `novel`, in order, then "everything". It shows the saved limit as chosen. |
   | `SL-05` | A limit is chosen | `location.search` does not change. It has no `l`. |
 
@@ -1724,12 +1744,12 @@ Rules for all panels:
 - [ ] **Step 3.** Check by hand with `pnpm dev`, and save a screenshot for each row:
 
   These checks are not code tests. The rows with a case ID have the status `rule only` in
-  `docs/edge-cases.md`. One exception: `SL-03` has code tests in Task 15, and this row
-  checks the same case on screen.
+  `docs/edge-cases.md`. Three exceptions have code tests too, and their rows here check the
+  same case on screen: `SL-03` (Task 15), `SP-11` and `SL-05` (Task 16).
 
   | Case ID | Do | See |
   |---|---|---|
-  | | Open the page | `jia` in the centre, depth 2. 6 entity nodes: `jia`, `yi`, `mask`, `ji`, `bing`, `xin`. A `same-person` line joins `xin` and `mask`. It is dashed. The `mask`–`ji` line is dashed too. |
+  | | Open the page. Choose "everything" in the spoiler notice. | `jia` in the centre, depth 2. 6 entity nodes: `jia`, `yi`, `mask`, `ji`, `bing`, `xin`. A `same-person` line joins `xin` and `mask`. It is dashed. The `mask`–`ji` line is dashed too. |
   | | Set depth to 1, then all | Nodes leave and come back. With all, `ding` and `wu` are added. `wu` is on ring 4. `geng` never shows. |
   | | Double tap `bing`, depth 1 | `bing` in the centre. `jia` is gone. |
   | `PN-07` | Press the browser's back button | `jia` is the anchor again |
@@ -1868,7 +1888,7 @@ is designed. The sample is **not** the first data set of milestone 3.
 | Explore a small real sample | `/?u=bookworm` |
 | Check spoiler hiding by hand | Set "I have read up to" in the top bar. The limit is kept on this device and is never in the address. |
 | See what one key pair costs to collect and review | `data/bookworm/TRIAL-NOTES.md` |
-| Run a regression review of the edge cases | `pnpm check:cases --write`, then `pnpm check:cases`, then read the `rule only` cases in `docs/edge-cases.md` against the app |
+| Run a regression review of the edge cases | `pnpm check:cases` only, with no `--write`. Then read the `rule only` cases in `docs/edge-cases.md` against the app |
 
 Then the owner looks at the map and says what the model or the map gets wrong. The plan
 for steps 3, 3b and 4 is written after that.

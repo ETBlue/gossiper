@@ -22,7 +22,7 @@ the author and the naming style with them. It does not share code, tech or visua
 | Main experience | Explore a graph. A timeline control changes the graph over the story. Each character also has a profile page. |
 | Line content | A line can carry any gossip: relationship, form of address, thoughts, beliefs, debts and more. Lines have a direction. Several lines can exist between the same two characters. |
 | Certainty and sources | Every claim, event, name, order link and "known by" entry has a certainty label and at least one source. The labels are: canon, author statement (fanbook), implied, fan theory. Entities and groups have neither. They only exist. Their names and claims carry the proof. |
-| Knowledge | "Known by" is the only way to say who knows what. There is no "secret" kind. Anyone who is not in "known by" does not know. See 3.6. |
+| Knowledge | "Known by" is the only way to say who knows what. There is no "secret" kind. When the list is not empty, anyone who is not in "known by" does not know. An empty list means "not recorded". See 3.6. |
 | Same person | Faces are never merged. Each face is its own entity. A `same-person` claim links two entities that are one person. See 3.6. |
 | Data storage | A database with an admin page. |
 | Who writes | Only the owner approves. Agents only propose. Visitors only read. |
@@ -77,7 +77,7 @@ about A alone and has no B.
 | Happens from, happens until | In-world bounds. Each is an event, a period or a fuzzy date. See 3.4. Ended claims keep their end point and are never deleted. |
 | Time basis | Says where the in-world time of this claim comes from: `stated` (the story gives it) or `estimated` (the agent or the owner worked it out from context). Missing means `stated`. See 3.4. |
 | Reader learns at | A progress step, per version. The spoiler filter uses this field. See 3.7. |
-| Known by | A list of who knows this and since when. Anyone who is not in the list does not know it. See 3.6. |
+| Known by | A list of who knows this and since when. When the list is not empty, anyone who is not in it does not know this. An empty list means "not recorded". See 3.6. |
 | Certainty | Canon, author statement, implied, fan theory. |
 | Applies to | The versions where this claim is true. Empty means all. See 3.7. |
 | Sources | One or more. Required. |
@@ -116,6 +116,7 @@ and its frame as it does for an entity and its node.
 | Kind | Main name, nickname, title, alias, false name |
 | Used from, used until | In-world bounds. Each is an event, a period or a fuzzy date. See 3.4. |
 | Reader learns at | A progress step, per version |
+| Applies to | The versions where this name is used. Empty means all. See 3.7. |
 | Known by | A list of who knows this name and since when. Empty means "not recorded", as for a claim. See 3.6. |
 | Source, certainty | Required, as for a claim |
 
@@ -170,7 +171,7 @@ when it happened inside the story. The app never uses reading order as in-world 
 |---|---|
 | Every event gets a best estimate | The agent, or the owner, works out the in-world time from the context. |
 | A vague phrase is still time information | "A long time ago" becomes a wide fuzzy date, a period, or an order link ("before event X"). Such an event is not undated. |
-| Time basis | The time of a claim or an event has a mark: `stated` (the story gives it) or `estimated` (worked out from context). Missing means `stated`. Panels show the label "estimated". |
+| Time basis | Name bounds and the "since" of a "known by" entry have no mark. An order link has a mark of its own, so there is no question which of its two events holds it. The time of a claim, an event or an order link has a mark: `stated` (the story gives it) or `estimated` (worked out from context). Missing means `stated`. Panels show the label "estimated". |
 | Undated | Only an event that still has no date, no period and no order link after that effort. Only these go to the "undated" list. |
 
 #### Time bounds
@@ -207,7 +208,11 @@ Nobody writes these by hand. All of them count only records the viewer may see.
 - **Level:** the number of steps from the anchor at the playhead. A `same-person` claim
   counts as a normal tie. An ended claim does not count. A claim counts as ended only
   when the viewer can see its end (3.4). An entity with no path of current claims to the
-  anchor has no level and is not drawn, at any depth.
+  anchor has no level and is not drawn, at any depth. Four more rules:
+  - A membership is not a tie. Two members of one group are not neighbours because of it.
+  - A claim between two groups does not tie the members of the two groups.
+  - When a group is the anchor, the group and its members are level 0.
+  - A group takes the lowest level of its members that are on the map.
 
 ### 3.6 Knowledge, beliefs and same person
 
@@ -215,7 +220,8 @@ Nobody writes these by hand. All of them count only records the viewer may see.
 
 No one inside the story knows everything. Only the author does. So every claim, event and
 name can be unknown to some characters. There is no "secret" kind. "Known by" is the only
-way to say who knows what. Anyone who is not in "known by" does not know.
+way to say who knows what. When the list is not empty, anyone who is not in "known by"
+does not know. An empty list means "not recorded" (see the rules below).
 
 "Known by" on a claim, an event or a name is a list of entries. Each entry says who knows
 it and since when.
@@ -460,7 +466,7 @@ Certainty and "known by" already exist. The model does not need a redesign.
   because an entity belongs to several groups at once. One exception: when a group is the
   anchor, its frame is always drawn, also when its kind is not the chosen kind.
 - **Group lines:** claims between groups are drawn between frames. A group has a frame
-  only when its kind is the kind chosen in "group by". So a claim between two groups is
+  only when its kind is the kind chosen in "group by", or when it is the anchor. So a claim between two groups is
   drawn only when both groups have a frame.
 
 ### 4.3 Anchored layout
@@ -677,7 +683,7 @@ Rules for agents:
   at" position in it is rejected too. This rule does not apply to order links and "known
   by" entries. They have no "reader learns at" (see 3.7). It does not apply to entities
   and groups either. Their values are computed from their names.
-- An entity or a group with no name is rejected.
+- An entity or a group with no main name is rejected.
 - A direction on a claim kind that does not store one is rejected (3.2).
 
 ### 6.2 Sources
