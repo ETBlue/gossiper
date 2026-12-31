@@ -81,7 +81,7 @@ about A alone and has no B.
 | Certainty | Canon, author statement, implied, fan theory. |
 | Applies to | The versions where this claim is true. Empty means all. See 3.7. |
 | Sources | One or more. Required. |
-| Related events | Events that back this claim. |
+| Related events | Events that back this claim. The line panel shows them under the claim, with the name "related events" (see 4.5). This is not the list "events with both". |
 | Status | Proposed, approved, rejected. Who proposed it and who approved it. |
 
 Starting kinds:
@@ -456,10 +456,18 @@ Certainty and "known by" already exist. The model does not need a redesign.
   | 5. Record ID | Ascending |
 
   In multiple mode the same sort is used inside one kind.
-- **Arrows:** in single mode the arrow follows the main claim: a line has an arrow when
-  its main claim is one-way. In multiple mode a line has an arrow when every claim on it
-  is one-way and all go the same way. In both modes, when a line has one-way claims in
-  both directions, it is marked as "two ways, different".
+- **Arrows:** one rule for single and multiple mode. It looks at the one-way claims on
+  the line. Mutual claims never give an arrow.
+
+  | One-way claims on the line | Arrow | Mark |
+  |---|---|---|
+  | None | No arrow | None |
+  | All go the same way, in multiple mode | An arrow that way, when every claim on the line is one-way. No arrow when the line also has a mutual claim. | None |
+  | All go the same way, in single mode | An arrow that way, when the main claim is one-way. No arrow when the main claim is mutual. | None |
+  | In both directions | No arrow | "two ways, different" |
+
+  So in single mode the arrow follows the main claim only when every one-way claim on the
+  line goes the same way as the main claim. The line panel gives the details.
 - **Line style:** the same rule holds in single and in multiple mode.
   - Dashed: the whole line is dashed only when every claim on it is known only by named
     entities. That is: the "known by" of each claim lists only named entities, no group
@@ -560,7 +568,16 @@ The spoiler filter uses "reader learns at" in both modes.
 - The line panel lists all claims for the pair, grouped by kind in the kind order of 4.2.
   The heading of each kind shows one count: the number of claims of that kind for the
   pair, for example "address: 2". Under the heading the claims are split by direction:
-  mutual, A toward B, B toward A. Each claim shows its certainty and source. Related events follow, in order. When it is opened from
+  mutual, A toward B, B toward A. Each claim shows its certainty and source.
+- The line panel has two lists of events, with two names:
+
+  | Name | Where | Content |
+  |---|---|---|
+  | "Related events" | Under each claim | The claim's own related events (3.2): the events that back this claim. Only the events the viewer may see. |
+  | "Events with both" | At the end of the panel | Every visible event in which both entities take part, in order. |
+
+  An event can be in both lists.
+- When the line panel is opened from
   a line of one kind in multiple mode, that kind is highlighted and scrolled into view.
 - The group panel lists members, the group's claims and its events.
 - A panel also opens for a visible entity or group that is not on the map (see 4.2). The

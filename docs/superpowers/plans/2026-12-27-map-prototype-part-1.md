@@ -734,7 +734,7 @@ Ties between entities:
 
 | Id | Kind | Between | Learned at | Detail |
 |---|---|---|---|---|
-| `rel-jia-yi` | relationship, family, mutual | `jia`, `yi` | `p1v1` | |
+| `rel-jia-yi` | relationship, family, mutual | `jia`, `yi` | `p1v1` | `eventIds` is `['ev-adoption']`. It is the only claim with an `eventIds` value. `ev-adoption` is learned at `p2v1`, later than the claim. |
 | `rel-yi-bing` | relationship, friendship, mutual | `yi`, `bing` | `p1v1` | |
 | `rel-bing-ding` | relationship, mentor, mutual | `bing`, `ding` | `p1v1` | |
 | `rel-ding-wu` | relationship, family, mutual | `ding`, `wu` | `p1v1` | |
@@ -1353,8 +1353,13 @@ Rules:
 7. **Single mode:** one edge per pair. `id` is the pair key. Its set is every claim of the
    pair. So it has one part per kind on the pair. Data: `parts`, `mainClaimId`, `label`
    (the main claim's label), `width` (1.5 + strength, at most 8), `claimIds`. There are
-   no badges. An arrow class only when the main claim is one-way. Class `two-way-differs`
-   when the pair has one-way claims in both directions.
+   no badges. Class `two-way-differs` when the pair has one-way claims in both
+   directions. Then the edge has no arrow class, whatever the main claim is. An arrow
+   class only when the main claim is one-way and every one-way claim of the pair goes
+   the same way as the main claim. When the main claim is mutual the edge has no arrow
+   class, also when the pair has one-way claims. It has `two-way-differs` only when
+   those one-way claims go both ways. This is the same rule as in multiple mode
+   (design 4.2).
 8. **Multiple mode:** one edge per pair and claim kind. It is not one edge per claim. `id`
    is the pair key, then `#`, then the kind, for example `entity:jia|entity:yi#address`.
    Its set is every claim of that kind on the pair. So it has exactly one part. Data:
@@ -1420,6 +1425,8 @@ task use any clear placeholder colours, as named constants at the top of `style.
   | `LN-15` | Hand-made: pair `a`–`b` with `r-1` (relationship, family, `ended: true`) and `d-1` (debt, `a` -> `b`, `ended: false`) | Parts: `relationship` with `ended: true`, then `debt` with `ended: false`. The edge does not have class `ended`. `mainClaimId` is `d-1`: a claim that has not ended comes first. The edge has class `arrow-to`. |
   | `LN-16` | Single mode, then multiple mode | `bing`–`ding`: `mainClaimId` is `rel-private` (romance comes before mentor). The relationship part has `colorKey` `rel-romance`. In multiple mode the relationship edge has class `rel-romance`. |
   | `LN-17` | Multiple mode | The address edge of `jia`–`yi` has `mainClaimId` `addr-jia-yi`, and the thought edge has `thought-jia-yi-pos`: the lower claim id wins a tie. |
+  | `LN-21` | Hand-made, single mode: pair `a`–`b` with `d-1` (debt, `a` -> `b`) and `t-1` (thought, `b` -> `a`), both not ended | `mainClaimId` is `d-1`. The edge has class `two-way-differs`. It has no `arrow-to` and no `arrow-from` class, though the main claim is one-way. |
+  | `LN-21` | Hand-made, single mode: pair `a`–`b` with `r-1` (relationship, family, mutual) and `d-1` (debt, `a` -> `b`), both not ended | `mainClaimId` is `r-1`. No arrow class and no `two-way-differs` class. |
   | `LN-18` | Hand-made: pair `a`–`b` with `s-1` (same-person) and `r-1` (relationship, family), both not ended | Parts: `same-person`, then `relationship`. `mainClaimId` is `s-1`. |
   | `LN-01` | Single mode | 9 edges in all: `jia`–`yi`, `yi`–`bing`, `bing`–`ding`, `ding`–`wu`, `wu`–`ji`, `jia`–`ji`, `mask`–`jia`, `mask`–`ji`, `xin`–`mask` |
   | `LN-02` | Multiple mode | 3 edges between `jia` and `yi`, one per kind: `entity:jia\|entity:yi#relationship`, `...#address` and `...#thought`. Not 5. The address edge has both address claims in `claimIds`, and `count` 2. |
@@ -1730,10 +1737,15 @@ unknown), the label `strings.estimated` when `timeBasis` is `'estimated'`, and e
 as its title plus `where`, as a link when the source has a URL. An event row in a panel
 shows the same label.
 
+`ClaimRow` also shows the list **related events** (`strings.relatedEvents`) under the
+claim: each event of the claim's `eventIds` that is in `Visible`, in snapshot order. An
+event the viewer may not see is left out. When no event is left the list and its title
+are not shown. This is design 3.2: the events that back this claim.
+
 | Panel | Content, top to bottom |
 |---|---|
 | `NodePanel` | Name in TW Mandarin and Japanese. Other visible names of this entity (the `names` list without the current one). Groups. A **facts** block with the entity's claims of kind `fact`. Then claims grouped by the other node, each group a button that selects that pair. |
-| `LinePanel` | Both names. Then one block per claim kind, in `KIND_ORDER` (same-person, relationship, debt, address, thought, belief, other). A kind with no claim has no block. The heading of a kind block shows the kind and one count: every visible claim of that kind for the pair, current and ended, in all directions. For example "address: 2". Under the heading the claims are split by direction into up to three parts, in this order: **mutual**, **A toward B**, **B toward A**. A is the first node of the pair key. A part with no claim is not shown. A direction part has no count. Then the events both take part in, in snapshot order. |
+| `LinePanel` | Both names. Then one block per claim kind, in `KIND_ORDER` (same-person, relationship, debt, address, thought, belief, other). A kind with no claim has no block. The heading of a kind block shows the kind and one count: every visible claim of that kind for the pair, current and ended, in all directions. For example "address: 2". Under the heading the claims are split by direction into up to three parts, in this order: **mutual**, **A toward B**, **B toward A**. A is the first node of the pair key. A part with no claim is not shown. A direction part has no count. Each claim shows its own **related events** (see `ClaimRow`). At the end of the panel comes the list **events with both** (`strings.eventsWithBoth`): every visible event in which both entities take part, in snapshot order. The two lists are different lists, and one event can be in both. |
 | `GroupPanel` | Name and kind. Other visible names of the group. Members (from `membership`), each a button that selects the member. Claims of the group. Events of the group. |
 
 Rules for all panels:
@@ -1755,7 +1767,10 @@ Rules for all panels:
   |---|---|---|---|
   | `PN-01` | Line, `jia`–`yi` | | Inside the address block, `addr-jia-yi`'s label is in the part "A toward B" and `addr-yi-jia`'s in "B toward A". `rel-jia-yi`'s label is in the part "mutual" of the relationship block. |
   | `PN-02` | Line, `jia`–`yi` | | Each claim shows a certainty badge and at least one source title |
-  | `TM-12` | Line, `jia`–`yi` | | The row of `ev-adoption` shows the label "estimated". The rows of `ev-swap-1` and `ev-swap-2` do not. |
+  | `TM-12` | Line, `jia`–`yi` | | Every row of `ev-adoption` shows the label "estimated": the one under `rel-jia-yi` and the one in "events with both". The rows of `ev-swap-1` and `ev-swap-2` do not. |
+  | `PN-12` | Line, `jia`–`yi` | | The list "related events" under `rel-jia-yi` holds `ev-adoption` only. No other claim of the pair has a "related events" list. The list "events with both" at the end holds 3 events in this order: `ev-swap-1`, `ev-swap-2`, `ev-adoption`. This is snapshot order: the order of the events table in Task 6. |
+  | `PN-12` | Line, `jia`–`yi` | limit 1 | `rel-jia-yi` has no "related events" list: the reader has not learned `ev-adoption`. "Events with both" holds `ev-swap-1` only. |
+  | `PN-12` | Line, `wu`–`ji` | | No claim has a "related events" list. "Events with both" holds `ev-leave`. |
   | `SP-09` | Node, `bing` | limit 0 | `fact-bing`'s label is not in the document |
   | `PN-03` | Node, `bing` | limit 1 | `fact-bing`'s label is inside the facts block, with a "private" mark |
   | `NM-02` | Node, `yi` | | Shows 新乙 as the name. Shows 測試乙 under other names, in the ended block. |
