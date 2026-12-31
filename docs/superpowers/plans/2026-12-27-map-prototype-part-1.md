@@ -585,8 +585,8 @@ The snapshot is the draft with these changes:
 | In the draft | In the snapshot |
 |---|---|
 | `learnAt: { versionId: stepId }`, may leave versions out | `learnAt: { versionId: number \| null }`. A number is the step's index. `null` means the record is not in that version. Every version has a key. |
-| `truthLearnAt` on a belief, may be missing | The same shape as `learnAt`. When it is missing in the draft, it is a copy of the claim's `learnAt`. A version that is left out takes the record's position for that version. |
-| `learnAt` on a time bound that is a period or a date, may be missing | The same shape as `learnAt`. When it is missing in the draft, it is a copy of the record's `learnAt`. A version that is left out takes the record's position for that version. |
+| `truthLearnAt` on a belief, may be missing | The same shape as `learnAt`. When it is missing in the draft, it is a copy of the claim's `learnAt`. A version that is left out is mapped from the reference value through the step table (see below). Never earlier than the record. |
+| `learnAt` on a time bound that is a period or a date, may be missing | The same shape as `learnAt`. When it is missing in the draft, it is a copy of the record's `learnAt`. A version that is left out is mapped from the reference value through the step table (see below). Never earlier than the record. |
 | `certainty` and `sources` on a `Knowledge`, may be missing | Always set. When they are missing in the draft, they are copies of the record's. |
 | `appliesTo` on a record | Removed. It is folded into `learnAt` as `null`. |
 | `stepTable` on a version | Removed |
@@ -607,11 +607,21 @@ It throws an `Error` whose message lists the problems if `checkDraft` returns an
 How one position is resolved, for record `r` and version `v`. "ref" is the reference
 version.
 
-`truthLearnAt` and a time bound's `learnAt` are resolved per version in a simpler way.
-When the field has a value for version `v`, the position is the index of that step. When
-it has no value for `v`, it takes the record's resolved position for `v`, as found by
-the steps below. This holds when the whole field is missing and when only some versions
-are left out. It is `null` when the record's position is `null`.
+`truthLearnAt` and a time bound's `learnAt` are resolved per version in the same way as
+the record's own position. Call the field `f`, on record `r`, for version `v`:
+
+| Case | Position of `f` in `v` |
+|---|---|
+| The record's own position in `v` is `null` | `null` |
+| `f[v]` is set | The index of that step |
+| Else `f[ref]` is set | `f[ref]` is mapped through the step table of `v`, by step 3 below: the last matching step, on the safe side. It is `null` when the step comes after the end of `v`. Then the truth or the bound is never shown in `v`. |
+| `f` has no value for `v` and none for the reference version | The record's resolved position in `v`. This also covers a field that is missing as a whole. |
+
+One safety rule comes last: a resolved position of `f` is never earlier than the record's
+own resolved position in that version. If it is earlier, it is raised to the record's
+position. So a truth or an end is never shown before its record.
+
+The steps for the record's own position:
 
 1. If `r.appliesTo` is not empty and does not include `v`: `null`.
 2. Else if `r.learnAt[v]` is set: the index of that step in `v`.
@@ -646,7 +656,10 @@ The default version plays no part in this. Changing `isDefault` changes no posit
   | `VR-09` | The same draft as `VR-02`, but `manga` has `isDefault: true` and `ln` does not | Every `learnAt` is the same as in `VR-02` |
   | `TM-04` | A claim learned at `p1v2` with `happensUntil: { kind: 'date', ... }` and no `learnAt` on the bound | `happensUntil.learnAt.ln === 1` |
   | `TM-04` | A belief learned at `p1v2` with no `truthLearnAt` | `truthLearnAt.ln === 1` |
-  | `VR-18` | Versions `ln` (reference) and `manga`, where `m3` maps to `p1v2`. A belief learned at `p1v2`, with `truthLearnAt: { ln: 'p2v1' }` and no `manga` value. The same for a date bound with `learnAt: { ln: 'p2v1' }`. | `truthLearnAt.ln` is the index of `p2v1`. `truthLearnAt.manga` equals the claim's `learnAt.manga`, the index of `m3`. The bound's `learnAt` gives the same two values. |
+  | `VR-18` | Versions `ln` (reference: `p1v1`, `p1v2`, `p2v1`) and `manga`: `m1` and `m2` map to `p1v1`, `m3` maps to `p1v2`, `m4` and `m5` map to `p2v1`. A belief learned at `p1v2`, with `truthLearnAt: { ln: 'p2v1' }` and no `manga` value. | `learnAt.manga === 2` (`m3`). `truthLearnAt.ln === 2`. `truthLearnAt.manga === 4`, the index of `m5`, the last step that maps to `p2v1`. Not 2: the truth does not appear together with the belief. |
+  | `VR-18` | The same versions. A claim learned at `p1v2` with a date bound `happensUntil` whose `learnAt` is `{ ln: 'p2v1' }` | `happensUntil.learnAt.ln === 2` and `happensUntil.learnAt.manga === 4` |
+  | `VR-18` | The same versions. A belief learned at `p1v2` with `truthLearnAt: { manga: 'm4' }` only | `truthLearnAt.manga === 3`. `truthLearnAt.ln === 1`, the record's position: the field has no value for the reference version. |
+  | `VR-18` | The same versions. A belief learned at `p1v2` with `truthLearnAt: { ln: 'p1v1' }` | `truthLearnAt.ln === 1` and `truthLearnAt.manga === 2`. Both are raised to the record's position: never earlier than the record. |
   | `KN-04` | A claim with certainty `canon`, one source, and a `knownBy` entry with no `certainty` and no `sources` | The entry has `certainty: 'canon'` and the same one source |
   | `NM-10` | An entity with a nickname learned at `p1v2` and a main name learned at `p1v1`. A second entity whose only name has `appliesTo: ['ln']`. | The first has `learnAt.ln === 0`. The second has `learnAt.manga === null`. |
   | `DC-16` | A thought, a same-person claim and a fact, all with no `direction` | In the snapshot their `direction` is `one-way`, `mutual` and `none` |
