@@ -124,6 +124,8 @@ Rules:
 
 - A node label or a frame label shows the main name that is valid at the playhead and
   inside the reader's limit. Section 3.4 says when a name is valid.
+- Until step 3 there is no playhead. A temporary rule picks the current name then. See
+  the row "The current name" in 4.3.
 - An entity or a group with no visible main name is not shown.
 - A name counts as ended for a viewer only when that viewer can see its end. Until then it
   is shown as current.
@@ -409,6 +411,17 @@ Certainty and "known by" already exist. The model does not need a redesign.
 ### 4.2 Graph
 
 - **Selection:** a node, a line or a group can be selected.
+- **A visible entity that is not on the map:** the viewer may see an entity or a group
+  that the map does not draw. It has no level, or it is past the chosen depth, or every
+  tie it has toward the anchor has ended.
+
+  | Rule | Detail |
+  |---|---|
+  | Search | Search lists it, like any other visible entity or group. |
+  | Links in panels | A link to it in another panel works. |
+  | A click on it | Its panel opens. The map does not change. Nothing on the map is highlighted. |
+  | "Make anchor" | Its panel has the "make anchor" button, like every panel. Only this button puts it on the map. |
+  | A pair | The same holds for a pair when one of its two ends is not on the map. |
 - **Anchor and depth:** the selected item can be made the anchor. The reader picks a depth
   of 1, 2, 3 or all. Only items within that many steps are shown. Default anchor: the main
   character. Default depth: 2.
@@ -460,11 +473,12 @@ Certainty and "known by" already exist. The model does not need a redesign.
   - The place of a colour on the line carries no meaning. It does not show a direction
     or a time.
   - Colour alone is not enough. The legend, the label and the line panel carry the same
-    information. The line panel shows the count of claims per kind. A single line has no
-    badges.
+    information. The line panel shows one count per claim kind for the pair, in the
+    heading of the kind (see 4.5). A single line has no badges.
 - **Group frames:** the "group by" selector picks which kind of group draws the frames,
   because an entity belongs to several groups at once. One exception: when a group is the
-  anchor, its frame is always drawn, also when its kind is not the chosen kind.
+  anchor, its frame is always drawn, also when its kind is not the chosen kind, and also
+  when the viewer may see no member of it (see 4.3).
 - **Group lines:** claims between groups are drawn between frames. A group has a frame
   only when its kind is the kind chosen in "group by", or when it is the anchor. So a claim between two groups is
   drawn only when both groups have a frame.
@@ -479,6 +493,7 @@ Certainty and "known by" already exist. The model does not need a redesign.
 | Direction does not follow the playhead | Sectors are computed from everything inside the reader's limit, not from one moment. So moving the playhead does not change a node's direction. |
 | What can change a direction | A change of one of these: anchor, depth, "group by", version, the reader's limit. |
 | An entity in two groups of the same kind | It uses one group for its frame. Until step 3: the group whose membership the reader learned first (the lower "reader learns at"; on a tie the lower group id). From step 3: the group it joined first in in-world order. |
+| The current name of an entity or a group | Until step 3 (a temporary rule, because there is no playhead yet): among the main names the viewer may see, the ones that have not ended come first, and then the name with the highest "reader learns at" is used. From step 3: the main name that is valid at the in-world playhead (see 3.3). |
 | Distance can change over time | An entity moves inward or outward when its level changes. |
 | A tie ends | An ended tie does not count for the level. So the entity moves outward, to the level that its other ties give. |
 | Every tie toward the anchor has ended | The entity has no level. It is treated like any entity with no path to the anchor: it is not drawn, at any depth. Its ended lines are not drawn either, because a line needs both ends on the map. |
@@ -486,6 +501,15 @@ Certainty and "known by" already exist. The model does not need a redesign.
 
 An anchor can be an entity (one node at the centre), a relation (both entities at the
 centre) or a group (its frame at the centre).
+
+A group anchor with no visible member:
+
+| Rule | Detail |
+|---|---|
+| When it happens | The viewer may see the group, but no member of it inside the reader's limit and the chosen version. |
+| The anchor is accepted | The map does not fall back to the default anchor, and it shows no "anchor replaced" notice. |
+| What the map shows | The empty frame of the group at the centre, with its name. Nothing else is drawn. |
+| The explanation | A short text inside the frame says why it is empty: no member of this group is visible inside your reading limit in this version. |
 
 Further rules:
 
@@ -504,7 +528,8 @@ Shared links:
 | A link never stores | The sender's reader limit. The receiver's own limit applies. |
 | The anchor is not visible to the receiver | The map uses the universe's default anchor and shows a short notice. |
 | The default anchor is not visible either | The map uses the first entity the reader may see, in id order, and shows a short notice. |
-| The reader may see no entity at all | The map is empty and shows a notice. This is the only case of an empty map. |
+| The reader may see no entity at all | The map is empty and shows a notice. This is the only case where the map draws nothing at all. |
+| The anchor is a group with no visible member | The anchor is kept. The map shows the empty frame with a short text (see above). This is not a fallback case. |
 | The playhead is past the receiver's limit | The playhead moves to the limit. |
 
 ### 4.4 Timeline control
@@ -532,11 +557,14 @@ The spoiler filter uses "reader learns at" in both modes.
   block and the profile page are where it is shown.
 - A panel shows the "known by" list of a claim. A claim with an empty "known by" shows
   the assumed knowers with the label "assumed" (see 3.6). This list is built in step 3.
-- The line panel lists all claims for the pair, split by direction and grouped by kind,
-  in the kind order of 4.2, with the count of claims per kind,
-  each with certainty and source. Related events follow, in order. When it is opened from
+- The line panel lists all claims for the pair, grouped by kind in the kind order of 4.2.
+  The heading of each kind shows one count: the number of claims of that kind for the
+  pair, for example "address: 2". Under the heading the claims are split by direction:
+  mutual, A toward B, B toward A. Each claim shows its certainty and source. Related events follow, in order. When it is opened from
   a line of one kind in multiple mode, that kind is highlighted and scrolled into view.
 - The group panel lists members, the group's claims and its events.
+- A panel also opens for a visible entity or group that is not on the map (see 4.2). The
+  map does not change then.
 - The profile page shows names over time, groups over time, facts, a small graph of the
   entity's links, a table of forms of address in both directions, and events in order. It
   follows the same rules and has the same switch.

@@ -198,9 +198,11 @@ of its own.
 | `LY-14` | Moving the playhead does not change a direction | Limit all. Group by temple. The playhead moves across `ev-move`. | `bing` keeps its direction. Sectors come from everything inside the reader's limit. A direction can change only with anchor, depth, group by, version or the reader's limit. | planned: step 3 | `ev-move` |
 | `LY-15` | The anchor has not appeared yet at the playhead | Limit all. Anchor `geng`. The playhead is at step 0, before `geng` is learned. | `geng` is drawn faint at the centre. This is the only case of a faint node. | planned: step 3 | `geng` |
 | `LY-17` | A group anchor with one member | Limit all. Anchor: group `temple`. Its only member is `bing`. Depth 1. | `bing` is at `(0, 0)`. `yi` and `ding` are on ring 1. | planned: PR D | `temple` |
-| `LY-18` | A group anchor with no member | Limit 0. Anchor: group `temple`. The reader knows no member yet. | Only `temple` has a level. The layout is empty. No error. | planned: PR D | `temple` |
+| `LY-18` | A group anchor with no visible member keeps its frame | Limit 0. Anchor: group `temple`. The reader knows no member yet. Group by none, then group by family. | Only `temple` has a level. The layout has no positions and no rings. `frames` has one key, `temple`, with an empty list. No error. | planned: PR D | `temple` |
 | `LY-20` | A large anchor group pushes ring 1 outward | Hand-made. A group anchor with 12 members, and 1 node at level 1. | The members are on a circle of radius about 173.9. Ring 1 is at least that radius plus `RING_GAP`, about 353.9. So level 1 nodes never sit inside the anchor group. | planned: PR D | hand-made |
 | `LY-21` | Only the anchor has the anchor mark | Limit all. First: anchor group `temple`. Then: anchor `jia`, group by family. | First: only the frame of `temple` has the mark, and `bing` (level 0) does not. Then: only `jia` has it, and the frame of `house-a` (level 0) does not. | planned: PR E | `temple`, `house-a` |
+| `LY-22` | The empty frame of a group anchor is drawn, with a text | Limit 0. Anchor: group `temple`, from a link or from the group panel. | The map shows only the frame of `temple` at the centre, with the classes `frame`, `anchor` and `empty`. A short text inside the frame says that no member is visible inside the reading limit in this version. The anchor is not replaced (see `SL-10`). At limit all the frame is not `empty`. | planned: PR E | `temple` |
+| `LY-23` | Selecting something that is not on the map does not change the map | Limit 1, anchor `jia`, depth all. Selected: `geng` (no level), then `ji` (every tie ended), then the pair `ji`, `wu`. Also limit all, depth 1, selected `bing` (past the depth). | The map is the same as with nothing selected. Nothing is highlighted. `geng` and `ji` are not drawn. | planned: PR E | `geng`, `ji`, `claim-ended` |
 | `LY-16` | An entity in two groups of the same kind, from step 3 | An entity joined family A before family B in in-world order. The reader learned the membership of B first. Group by family. | The entity is in the frame of A: the group it joined first in in-world order. This replaces the rule of `LY-11`. | planned: step 3 | |
 
 ## Lines (LN)
@@ -226,13 +228,13 @@ of its own.
 | `LN-18` | `same-person` and a relationship on one pair | Hand-made. Pair `a`–`b` with a `same-person` claim `s-1` and a relationship `r-1`. Neither has ended. | 2 parts: same-person first, then relationship. The main claim is `s-1`. No special rule is needed. | planned: PR E | hand-made |
 | `LN-19` | Too many parts for a short line | A pair has 6 claim kinds, and its line is short. | The single line still has 6 equal parts, and they are hard to read. The reader uses multiple mode or the line panel. The place of a colour on the line carries no meaning. | rule only | |
 | `LN-20` | Coloured parts on the real map | Single mode in the running app. A straight and a curved line with 3 parts. A dashed line with an arrow. | The colours have hard edges and do not blend. Dashes and arrows still show. If Cytoscape cannot do this (Task 12, question 5), single mode falls back to one colour from the main claim plus badges, and the owner is told. | rule only | test universe |
-| `LN-10` | Clicking a line of one kind | Multiple mode. The reader clicks the address line of `jia`–`yi`. | The selection is the pair key plus the kind, `entity:jia\|entity:yi#address`. The line panel opens for the pair. The address claims are highlighted, and both are listed. An `s` value with an unknown kind is ignored. | planned: PR F | `addr-jia-yi`, `addr-yi-jia` |
+| `LN-10` | Clicking a line of one kind | Multiple mode. The reader clicks the address line of `jia`–`yi`. | The selection is the pair key plus the kind, `entity:jia\|entity:yi#address`. The line panel opens for the pair. The one address block is highlighted, and it lists both address claims, split by direction. An `s` value with an unknown kind is ignored. | planned: PR F | `addr-jia-yi`, `addr-yi-jia` |
 
 ## Panels (PN)
 
 | ID | Case | Given | Expected | Status | Test data |
 |---|---|---|---|---|---|
-| `PN-01` | The line panel splits by direction | The line panel of `jia`–`yi`. | `addr-jia-yi` is in the block "A toward B". `addr-yi-jia` is in "B toward A". | planned: PR F | `addr-jia-yi`, `addr-yi-jia` |
+| `PN-01` | The line panel splits each kind by direction | The line panel of `jia`–`yi`. | Inside the address block, `addr-jia-yi` is in the part "A toward B" and `addr-yi-jia` is in "B toward A". `rel-jia-yi` is in the part "mutual" of the relationship block. | planned: PR F | `addr-jia-yi`, `addr-yi-jia`, `rel-jia-yi` |
 | `PN-02` | Every claim shows its proof | The line panel of `jia`–`yi`. | Each claim shows a certainty badge and at least one source title. | planned: PR F | `rel-jia-yi` |
 | `PN-03` | A fact is shown in the node panel | Limit 1. The node panel of `bing`. | `fact-bing` is in the facts block, with a "private" mark. | planned: PR F | `fact-bing` |
 | `PN-04` | Ended items are folded below current items | The line panel of `wu`–`ji`. | Limit all: `claim-ended` is in the ended block. Limit 0: it is shown as current. | planned: PR F | `claim-ended` |
@@ -240,7 +242,8 @@ of its own.
 | `PN-06` | "設為中心" on a line | The line panel of a pair. Click "設為中心". | The anchor becomes the pair. | planned: PR F | `rel-jia-yi` |
 | `PN-07` | The back button returns to the last anchor | Make `bing` the anchor. Press the browser's back button. | `jia` is the anchor again. | rule only | test universe |
 | `PN-08` | The switch of a panel | A panel is open. The reader switches from "at this moment" to "everything up to my limit". | The panel lists every item inside the limit, not only the ones that have started at the playhead. | planned: step 3 | |
-| `PN-10` | The line panel shows the count per kind | The line panel of `jia`–`yi`. | The blocks are in the kind order: relationship (1), address (2), thought (2). Each title shows its count. | planned: PR F | `addr-jia-yi`, `addr-yi-jia` |
+| `PN-10` | The line panel shows one count per kind, not per direction | The line panel of `jia`–`yi`. Then the line panel of `wu`–`ji`, limit all. | One block per kind, in the kind order: relationship (1), address (2), thought (2). The count is in the heading of the kind and covers all directions. A direction part has no count. For `wu`–`ji` the relationship heading shows 1: an ended claim is counted. | planned: PR F | `addr-jia-yi`, `addr-yi-jia`, `claim-ended` |
+| `PN-11` | A visible entity that is not on the map can be found and opened | Limit 1, anchor `jia`. `geng` has no level. Every tie of `ji` toward `jia` has ended. | Search lists `geng` and `ji`. The member button of `geng` in the group panel of `shop` works. On a click the panel opens, and only the selection changes: the anchor and the map stay (see `LY-23`). The panel has "設為中心", and that button makes `geng` the anchor. At limit 0 search does not list `geng`. | planned: PR F | `geng`, `ji`, `member-geng-shop`, `claim-ended` |
 | `PN-09` | The profile page follows the same rules | Limit 1. The profile page of `yi`. | No name, group, fact or event after the limit is shown. Ended items are folded. | planned: step 4 | `name-yi-new` |
 
 ## Shared links (SL)
@@ -255,7 +258,8 @@ of its own.
 | `SL-06` | The playhead of a link is past the receiver's limit | The link has the playhead at step 3. The receiver has limit 1. | The playhead moves to step 1. | planned: step 3 | |
 | `SL-07` | What a link stores | A link made after step 3. | It stores universe, anchor, depth, line mode, group by, version, time mode and playhead. | planned: step 3 | |
 | `SL-08` | The default anchor is hidden too | Hand-made. The default anchor is learned at step 1. Entities `b` and `c` are learned at step 0. Limit 0. | The map uses `b`, the first entity the reader may see in id order, and shows a short notice. | planned: PR F | hand-made |
-| `SL-09` | The reader may see no entity at all | Hand-made. Every entity is learned at step 1. Limit 0. | The map is empty and shows a notice. This is the only case of an empty map. | planned: PR F | hand-made |
+| `SL-09` | The reader may see no entity at all | Hand-made. Every entity is learned at step 1. Limit 0. | The map is empty and shows a notice. This is the only case where the map draws nothing at all. | planned: PR F | hand-made |
+| `SL-10` | A group anchor with no visible member is not replaced | Limit 0. The link has anchor group `temple`. The reader may see `temple` and no member of it. | The anchor stays `temple`. No fallback to `jia`, and no "anchor replaced" notice. The map shows the empty frame (see `LY-22`). | planned: PR F | `temple` |
 
 ## Data checks (DC)
 

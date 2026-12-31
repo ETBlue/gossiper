@@ -62,6 +62,7 @@ Pass these down in every subagent brief.
 | The main claim sort has a key "latest in-world start first" (4.2) | Sort key 4 is skipped until step 3. The sort goes from key 3 to key 5. | There is no in-world order before step 3. |
 | The Cytoscape test is at the start of step 2 (5) | The Cytoscape test is Task 12, in PR E, after the view logic and the layout. | The test needs no code of this plan, but its answers are needed only when the map is drawn. Tasks 3 to 11 do not depend on Cytoscape. |
 | A new claim kind is a new row, not a code change (3.2) | The lists of claim kinds, group kinds and relationship types are `z.enum` lists in code. A new kind is a code change. | There is no database and no admin page until step 5. Until then the lists live in code. |
+| A label shows the main name that is valid at the playhead (3.3) | The current name is chosen by a temporary rule (Task 8, rule 6): among the visible main names, the ones that have not ended come first, then the highest "reader learns at". Design 4.3 has the same temporary rule. | There is no playhead before step 3. Step 3 replaces the rule with the name at the in-world playhead. |
 | Panels have a switch "at this moment" or "everything up to my limit" (4.5) | No switch. Panels list current items first and ended items folded below. | The switch needs the playhead (step 3). |
 
 The build order of the design (section 7) already says what steps 1 and 2 build: types,
@@ -983,6 +984,8 @@ Rules:
 6. **Name.** A node's `name` is chosen from its visible names of kind `main`: first the
    ones that have not ended, then the highest `learnAt` for this version, then the one
    that appears later in the snapshot. `names` holds every visible name of the entity or group.
+   This is the temporary rule of design 4.3, for steps 1 and 2. Step 3 replaces it with
+   the main name at the in-world playhead.
 7. **Known by.** Every `knownBy` list in the result holds only the entries the viewer may
    see. An entry with no `since` is visible with its record. An entry whose `since` is an
    event is visible when that event is in the result. An entry whose `since` is a period
@@ -1170,9 +1173,10 @@ export function computeLayout(
 
 Rules (design 4.3):
 
-1. **Frames.** When the anchor is a group with at least one member, that group always has
-   a frame, whatever `groupBy` is. Its frame holds its members, and they are in no other
-   frame. For every other entity: for `groupBy` of kind K, an entity's frame is the group of kind K that it
+1. **Frames.** When the anchor is a group, that group always has a frame, whatever
+   `groupBy` is, also when it has no visible member. Its frame holds its members, and
+   they are in no other frame. With no member, `frames` holds the group id with an empty
+   list. For every other entity: for `groupBy` of kind K, an entity's frame is the group of kind K that it
    joined first. That is the first group of kind K in its `visible.membership` list, which
    is already in that order: until step 3, the membership the reader learned first (the
    lower `learnAt`; on a tie the lower group id). Step 3 changes the order to in-world
@@ -1181,8 +1185,9 @@ Rules (design 4.3):
 2. **Level 0.** One node: `(0, 0)`. A pair: `(-45, 0)` and `(45, 0)`, ordered by node key.
    A group anchor with n members: on a circle of radius `45 / sin(π / n)` for n ≥ 2, first
    member at angle `-π/2`, ordered by node key. A group anchor with 1 member: the member
-   is at `(0, 0)`. A group anchor with 0 members: the layout is empty (no positions, no
-   frames, no rings).
+   is at `(0, 0)`. A group anchor with 0 members: the layout has no positions and no
+   rings, and `frames` has one key, the group id, with an empty list. The empty frame is
+   drawn at `(0, 0)` (Task 13). It is not an empty layout.
 3. **Sectors.** List the frames that have at least one node at level ≥ 1. Sort by frame id,
    with `""` last. Each frame's weight is the largest number of its nodes on any one ring.
    The full circle is shared in proportion to weight. The first sector starts at `-π/2`
@@ -1226,7 +1231,7 @@ playhead. Then moving the playhead does not change a node's direction.
   | `LY-11` | The same, but both memberships are learned at step 0 | `membership` of `a` is `['fam-1', 'fam-2']` (lower group id first). `a` is in the frame of `fam-1`. |
   | `LY-12` | Empty `levels` | Empty layout, no throw |
   | `LY-17` | Test universe, `'all'`, anchor group `temple` (1 member, `bing`), depth 1 | `bing` is at `(0, 0)`. `yi` and `ding` are on ring 1. With `groupBy: 'none'`, `frames` still has the key `temple`, holding `bing`. |
-  | `LY-18` | Test universe, limit 0, anchor group `temple` (no member yet), depth 1 | `levels` has only `temple`. The layout is empty. No throw. |
+  | `LY-18` | Test universe, limit 0, anchor group `temple` (no member yet), depth 1, `groupBy: 'none'`, then `groupBy: 'family'` | `levels` has only `temple`. Both times `frames` has exactly one key, `temple`, with an empty list. `positions` and `rings` are empty. No throw. |
 
 - [ ] **Step 2.** Run, see it fail. **Step 3.** Write the code. **Step 4.** Run, see it pass.
 - [ ] **Step 5.** Run `pnpm check:cases --write`. Expected: no case is left with
@@ -1306,7 +1311,9 @@ Rules:
 1. Only nodes that have a level are drawn. A node the viewer may not see has no level, so
    it is never drawn, not even faint. A group is drawn, as a `frame` node, only when it
    also is a key of `layout.frames`. That is: it has a member on the map, and its kind is
-   the chosen `groupBy` kind or it is the anchor. An anchor group is always drawn. The key `""` is not a group. A claim between two groups is
+   the chosen `groupBy` kind or it is the anchor. An anchor group is always drawn, also
+   with no member on the map: then its `frame` node has the extra class `empty`, the
+   position `(0, 0)` and level 0, and it is the only element. The key `""` is not a group. A claim between two groups is
    drawn only when both groups are drawn. Only claims whose two ends are both drawn, and that
    pass the `kinds` and `certainties` filters, are drawn. Membership claims and facts are
    never drawn as lines. A fact has no second end.
@@ -1368,7 +1375,10 @@ Rules:
 11. **Selected.** `input.selected` is a node key, a pair key, or a pair key plus `#` and a
     kind. In single mode an edge has class `selected` when its pair key is the pair key
     part of `selected`. In multiple mode an edge has it when its `id` equals `selected`,
-    or when `selected` is the bare pair key of its pair.
+    or when `selected` is the bare pair key of its pair. A `selected` value that names
+    a node or a pair that is not drawn changes nothing: the result is deep equal to the
+    result with no `selected`. So selecting a visible entity that is not on the map does
+    not change or highlight the map (design 4.2).
 12. An ended claim is still drawn. A claim whose end the viewer cannot see has
    `ended: false` in `Visible`, so it counts as current.
 13. Output order: frames, then entity nodes, then edges. Each sorted by id.
@@ -1433,6 +1443,10 @@ task use any clear placeholder colours, as named constants at the top of `style.
   | `GR-12` | Anchor group `temple`, depth 1, `groupBy: 'none'`, then `groupBy: 'family'` | Both times a `frame` node exists for `temple`, with the class `anchor`, and `bing` is inside it |
   | `LY-21` | Anchor group `temple`, depth 1 | `bing` is level 0 and does not have the class `anchor`. Only the frame of `temple` has it. |
   | `LY-21` | Anchor `jia`, `groupBy: 'family'` | The node of `jia` has the class `anchor`. The frame of `house-a` is level 0 and does not have it. No other node has it. |
+  | `LY-22` | Limit 0, anchor group `temple` (no member yet), depth 1, `groupBy: 'none'` | Exactly 1 element: a `frame` node for `temple` with the classes `frame`, `anchor` and `empty`, at `(0, 0)`. No entity node and no edge. |
+  | `LY-22` | Limit `'all'`, anchor group `temple` | The frame of `temple` does not have the class `empty` |
+  | `LY-23` | Limit 1, anchor `jia`, depth `'all'`, single mode. `selected` is `entity:geng` (no level), then `entity:ji` (every tie ended), then `entity:ji\|entity:wu`. | Each result is deep equal to the result with no `selected`. No element has the class `selected`. No node for `geng` or `ji`. |
+  | `LY-23` | Limit `'all'`, anchor `jia`, depth 1. `selected` is `entity:bing` (past the depth). | Deep equal to the result with no `selected` |
   | `GR-08` | `groupBy: 'company'` | `frame` nodes exist for `shop` and `guild`. `claim-group-group` gives an edge between the two frame nodes. |
   | `LY-07` | Called twice | Deep equal |
 
@@ -1472,6 +1486,9 @@ type Props = {
 - A tap on a node calls `onSelect` with the node key. A tap on an edge calls it with the
   edge id. A tap on the background calls it with `null`.
 - Frames follow the decision of Task 12.
+- A frame with the class `empty` has no member to take its size from. It is drawn with a
+  fixed size of 240 × 140 at the centre, with its name. Task 16 adds the text that
+  explains why it is empty.
 
 - [ ] **Step 1.** Write `loadSnapshot.test.ts` with a mocked `fetch`. Run, see it fail.
   Write the code. Run, see it pass.
@@ -1544,14 +1561,18 @@ with their controls (see "What this plan changes from the design").
 
 | Order | Anchor | `replaced` |
 |---|---|---|
-| 1 | The wanted anchor, when it is a visible node. For a pair: when both nodes are visible. | `false` |
+| 1 | The wanted anchor, when it is a visible node. For a pair: when both nodes are visible. For a group: when the group is visible, also when no member of it is visible. | `false` |
 | 2 | The universe's default anchor, when it is visible | `true`, or `false` when the wanted anchor was `null` |
 | 3 | The first visible entity, in id order | `true` |
 | 4 | `null`, when no entity is visible | `true` |
 
 When `replaced` is true the app shows a short notice, `strings.anchorReplaced`. The notice
 does not name the hidden anchor. When `anchor` is `null` the map is empty and the app
-shows `strings.nothingToShow`. This is the only case where the app shows an empty map.
+shows `strings.nothingToShow`. This is the only case where the app draws nothing at all.
+
+A group anchor with no visible member is not this case, and it is not a fallback case.
+The anchor is kept, `replaced` is `false`, and the map shows the group's empty frame with
+a short text (Tasks 11, 13, 14 and 16).
 
 `s` in the address: `parseSettings` keeps `s` only when it is a node key, a pair key, or
 a pair key plus `#` and a claim kind, for example `entity:jia|entity:yi#address`. Any
@@ -1574,6 +1595,7 @@ back button goes to the last anchor. It listens to `popstate`.
   | `SL-03` | Test universe, `novel`, limit 0, wanted anchor `entity:geng` | `resolveAnchor` gives anchor `jia` and `replaced: true` |
   | `SL-03` | The same, wanted pair `entity:jia~entity:geng` | Anchor `jia` and `replaced: true` |
   | `SL-03` | The same, wanted anchor `null` or `entity:bing` | The default anchor or `bing`, and `replaced: false` |
+  | `SL-10` | Test universe, `novel`, limit 0, wanted anchor `group:temple` (visible, no visible member) | Anchor group `temple` and `replaced: false`. No fallback to `jia`. |
   | `SL-08` | Hand-made snapshot: the default anchor `z` is learned at step 1. Entities `c` and `b` are learned at step 0. Limit 0, wanted anchor `null`. | Anchor `b` (the first visible entity in id order) and `replaced: true` |
   | `SL-09` | Hand-made snapshot: every entity is learned at step 1. Limit 0. | `anchor: null` and `replaced: true` |
   | `LN-10` | `s=entity:jia\|entity:yi#address`, through `parseSettings` then `formatSettings` then `parseSettings` | `selected` is `entity:jia\|entity:yi#address` each time |
@@ -1618,6 +1640,10 @@ The saved value is a step id, not an index. So it stays right when steps are add
 - [ ] **Step 2.** All interface text goes in `strings.ts` as one object, in TW Mandarin.
   For example `depth: '層數'`, `lineModeSingle: '單線'`, `lineModeMultiple: '多線'`,
   `groupBy: '分組'`, `all: '全部'`. No interface text is written inside a component.
+  Add `emptyGroup: '在你的閱讀進度與這個版本內，這個群組還沒有可顯示的成員。'`. In `style.ts`,
+  a frame with the class `empty` shows this text inside the frame, under the group name,
+  wrapped to the frame width. It is one text for both reasons (the reader's limit and
+  the version).
 - [ ] **Step 3.** Write failing tests for `TopBar` (React Testing Library): it shows the
   universe name; choosing depth 3 calls `update({ depth: 3 })`; switching line mode calls
   `update({ lineMode: 'multiple' })`; choosing a group kind calls `update({ groupBy })`;
@@ -1633,11 +1659,17 @@ The saved value is a step id, not an index. So it stays right when steps are add
   | `NM-05` | `'all'` | 面具人 | Lists `mask` and does not list `xin`. Names are not combined. |
   | `NM-05` | `'all'` | 測試公會 | Lists group `guild`. A group is found by any of its visible names too. |
   | `NM-05` | 0 | 新公會 | Lists nothing |
+  | `PN-11` | 1 | 測試庚 | Lists `geng`, who is visible and has no level. Choosing it calls `update({ selected: 'entity:geng' })` and does not change the anchor. |
+  | `PN-11` | 1 | 測試己 | Lists `ji`, whose every tie toward `jia` has ended at this limit |
+  | `PN-11` | 0 | 測試庚 | Lists nothing. `geng` is not visible yet. |
 
 - [ ] **Step 4.** Write `TopBar`: universe name, depth (1, 2, 3, all), line mode switch,
   group-by select, claim kind filter, certainty filter, and a search box. The search box
   lists visible entities and visible groups that have any visible name (the `names` list)
   whose `zh-TW` or `ja` text contains the typed text. Choosing one sets it as `selected`.
+  The list does not depend on the map: a visible entity or group that is not drawn (no
+  level, past the depth, or every tie ended) is listed too. Choosing it opens its panel
+  and does not change the anchor or the map (design 4.2).
   Add a legend, opened by a button in the top bar. It lists each line colour with its
   TW Mandarin name, in `KIND_ORDER`, with the relationship sub-types under
   "relationship". It also shows what grey and dashed mean. It reads the colours from the
@@ -1681,6 +1713,13 @@ The saved value is a step id, not an index. So it stays right when steps are add
 Every panel has a close button and a **"設為中心"** (make this the anchor) button. For a
 line, the anchor becomes the pair.
 
+`Panel` reads from `Visible`, not from the drawn elements. So a panel opens for every
+visible entity, group or pair, also when it is not on the map: it has no level, it is
+past the depth, or every tie toward the anchor has ended (design 4.2). Buttons in a panel
+that select another entity or pair work the same way. Opening such a panel changes only
+`selected`. The map stays as it is and nothing is highlighted (Task 13, rule 11). The
+"設為中心" button is there too, and only it puts the entity on the map.
+
 `ClaimRow` shows one claim: the label, the note, a certainty badge, a "private" mark when
 `private` is true, an "ended" mark, the tone, for a belief its truth (true, false or
 unknown), the label `strings.estimated` when `timeBasis` is `'estimated'`, and each source
@@ -1690,7 +1729,7 @@ shows the same label.
 | Panel | Content, top to bottom |
 |---|---|
 | `NodePanel` | Name in TW Mandarin and Japanese. Other visible names of this entity (the `names` list without the current one). Groups. A **facts** block with the entity's claims of kind `fact`. Then claims grouped by the other node, each group a button that selects that pair. |
-| `LinePanel` | Both names. Then two columns or two blocks: **A toward B** and **B toward A**, with mutual claims in a shared block above. Inside each block, claims are grouped by kind in `KIND_ORDER` (same-person, relationship, debt, address, thought, belief, other). The title of each kind block shows the count of its claims. Then the events both take part in, in snapshot order. |
+| `LinePanel` | Both names. Then one block per claim kind, in `KIND_ORDER` (same-person, relationship, debt, address, thought, belief, other). A kind with no claim has no block. The heading of a kind block shows the kind and one count: every visible claim of that kind for the pair, current and ended, in all directions. For example "address: 2". Under the heading the claims are split by direction into up to three parts, in this order: **mutual**, **A toward B**, **B toward A**. A part with no claim is not shown. A direction part has no count. Then the events both take part in, in snapshot order. |
 | `GroupPanel` | Name and kind. Other visible names of the group. Members (from `membership`), each a button that selects the member. Claims of the group. Events of the group. |
 
 Rules for all panels:
@@ -1710,7 +1749,7 @@ Rules for all panels:
 
   | Case ID | Panel | Case | Expected |
   |---|---|---|---|
-  | `PN-01` | Line, `jia`–`yi` | | `addr-jia-yi`'s label is inside the block "A toward B" and `addr-yi-jia`'s inside "B toward A" |
+  | `PN-01` | Line, `jia`–`yi` | | Inside the address block, `addr-jia-yi`'s label is in the part "A toward B" and `addr-yi-jia`'s in "B toward A". `rel-jia-yi`'s label is in the part "mutual" of the relationship block. |
   | `PN-02` | Line, `jia`–`yi` | | Each claim shows a certainty badge and at least one source title |
   | `TM-12` | Line, `jia`–`yi` | | The row of `ev-adoption` shows the label "estimated". The rows of `ev-swap-1` and `ev-swap-2` do not. |
   | `SP-09` | Node, `bing` | limit 0 | `fact-bing`'s label is not in the document |
@@ -1724,9 +1763,13 @@ Rules for all panels:
   | `PN-05` | Line, `ding`–`wu` | limit 1, then limit 2 | `belief-ding` shows truth "unknown", then "false" |
   | `GR-01` | Group, `temple` | | Lists `bing`. Does not list `yi` or `geng`, who are members of `shop`. |
   | `GR-01` | Group, `shop` | limit 1 | Lists `bing`, `yi` and `geng`. The reader has not learned `ev-move`. |
-  | `LN-10` | Line, `jia`–`yi` | `selected` is `entity:jia\|entity:yi#address` | The address blocks have class `highlighted` and hold `addr-jia-yi` and `addr-yi-jia`. No other block is highlighted. All other claims of the pair are still listed. |
+  | `LN-10` | Line, `jia`–`yi` | `selected` is `entity:jia\|entity:yi#address` | The one address block has class `highlighted` and holds `addr-jia-yi` and `addr-yi-jia`. No other block is highlighted. All other claims of the pair are still listed. |
   | `GR-10` | Group, `guild` | limit 1 | Shows 新公會 as the name, and 測試公會 under other names in the ended block |
-  | `PN-10` | Line, `jia`–`yi` | | The title of the address block shows the count 2. The relationship block shows 1. The thought block shows 2. The blocks are in the order relationship, address, thought. |
+  | `PN-10` | Line, `jia`–`yi` | | There are exactly 3 kind blocks, in the order relationship, address, thought. The heading of the address block shows the count 2. The relationship heading shows 1. The thought heading shows 2. No direction part shows a count. |
+  | `PN-10` | Line, `wu`–`ji` | | The heading of the relationship block shows the count 1. `claim-ended` has ended and is still counted. |
+  | `PN-11` | Group, `shop` | limit 1, anchor `jia`. Click the member button of `geng`. | `update` is called with `{ selected: 'entity:geng' }` only. The anchor is not in the call. |
+  | `PN-11` | Node, `geng` | limit 1, anchor `jia`. `geng` is not on the map. | The panel opens and shows 測試庚. It has the "設為中心" button. Clicking it calls `update` with the anchor `entity:geng`. |
+  | `PN-11` | Node, `ji` | limit 1, anchor `jia`. `ji` is not on the map. | The panel opens and shows 測試己. `claim-ended`'s label is inside the ended block. |
   | `PN-06` | Any | click "設為中心" | `update` is called with the right anchor. For a line it is the pair. |
 
 - [ ] **Step 2.** Run, see them fail. **Step 3.** Write the components. **Step 4.** Run,
@@ -1744,8 +1787,9 @@ Rules for all panels:
 - [ ] **Step 3.** Check by hand with `pnpm dev`, and save a screenshot for each row:
 
   These checks are not code tests. The rows with a case ID have the status `rule only` in
-  `docs/edge-cases.md`. Three exceptions have code tests too, and their rows here check the
-  same case on screen: `SL-03` (Task 15), `SP-11` and `SL-05` (Task 16).
+  `docs/edge-cases.md`. Six exceptions have code tests too, and their rows here check the
+  same case on screen: `LY-22` and `LY-23` (Task 13), `SL-03` (Task 15), `SP-11`, `SL-05`
+  and `PN-11` (Tasks 16 and 17).
 
   | Case ID | Do | See |
   |---|---|---|
@@ -1762,6 +1806,10 @@ Rules for all panels:
   | | Set depth to all. Look at the `wu`–`ji` line. | It is grey |
   | `SP-10` | Keep depth all. Set "I have read up to" to the first step. | The `wu`–`ji` line is not grey. The `jia`–`ji` line is gone, and `ji` is on ring 5. `xin` is gone, and there is no `same-person` line. `mask` is still on ring 1. The panel of `bing` has no fact. |
   | `SL-03` | Keep the limit at the first step. Open `/?u=test-universe&a=entity:geng`. | `jia` in the centre, and a short notice that does not name `geng` |
+  | `LY-22` | Keep the limit at the first step. Open `/?u=test-universe&a=group:temple`. | The empty frame of `temple` at the centre, with its name and the text of `strings.emptyGroup` inside it. No other node. No "anchor replaced" notice. |
+  | `PN-11` | Set the limit to `p1v2`. Open `/?u=test-universe`. Type 測試庚 in the search box and choose `geng`. | The panel of `geng` opens. The map does not change and nothing is highlighted. `geng` is not drawn. |
+  | `PN-11` | In that panel, press "設為中心" | `geng` is alone in the centre |
+  | `LY-23` | Press back. Open the group panel of `shop` from the search box, and click `geng` in the member list. Then search 測試己 and choose `ji`. | Each time the panel opens, and the map stays the same |
   | `SL-04` | Copy the address into a new tab | The same map |
   | `SL-05` | Copy the address into a private window, where nothing is saved | The spoiler notice shows. The address has no limit in it. The map then follows the limit chosen in that window. |
   | `LN-08` | Look at the lines with a colour-blind filter of the browser's developer tools | Every colour of the legend can still be told apart, or the label and the line panel give the same information |
