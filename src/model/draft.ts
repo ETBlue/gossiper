@@ -120,11 +120,14 @@ export const GroupKind = z.enum([
   'family', 'company', 'temple', 'duchy', 'noble-rank', 'retainers', 'faction', 'other',
 ])
 
-/** A group has no name field. Its names are Name records, as for an entity. */
+/**
+ * A group is a node, like an entity. It has no name field. Its names are Name records.
+ * It has no parent field. A child group is joined to its parent group by a claim of kind
+ * "membership", from the child to the parent. So the link has its own start, end and learnAt.
+ */
 export const Group = z.object({
   id: Id,
   kind: GroupKind,
-  parentId: Id.optional(),
 })
 
 export const ClaimKind = z.enum([
@@ -144,7 +147,7 @@ export const Claim = z.object({
   /**
    * Only for the kinds "relationship" and "other". The kind decides every other case:
    * address, thought, debt, belief are one-way; same-person is mutual;
-   * membership goes from entity to group; fact has none.
+   * membership goes from the member (an entity or a group) to the group; fact has none.
    */
   direction: z.enum(['one-way', 'mutual']).optional(),
   kind: ClaimKind,

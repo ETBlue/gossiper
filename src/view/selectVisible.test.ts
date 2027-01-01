@@ -273,7 +273,7 @@ describe('selectVisible: spoilers', () => {
     expect(byId(late.claims, 'fact-a').eventIds).toEqual(['ev-ab'])
   })
 
-  it('[SP-19] names the parent of a group only when the parent is a visible node', () => {
+  it('[SP-19] does not name a parent group that is not a visible node', () => {
     const made = handMade({
       entities: ['a'],
       groups: ['child', 'parent'],
@@ -282,16 +282,66 @@ describe('selectVisible: spoilers', () => {
         name('name-child', group('child'), 0),
         name('name-parent', group('parent'), 1),
       ],
+      // The claim is learned at step 0, before the reader meets `parent`.
+      claims: [claim('part', group('child'), group('parent'), 0, membership)],
     })
-    const linked = {
-      ...made,
-      groups: made.groups.map((g) => (g.id === 'child' ? { ...g, parentId: 'parent' } : g)),
-    }
-    expect(node(selectVisible(linked, reader(0)), group('child'))).not.toHaveProperty('parentId')
-    expect(node(selectVisible(linked, reader(1)), group('child'))).toHaveProperty(
-      'parentId',
-      'parent',
-    )
+    const early = selectVisible(made, reader(0))
+    expect(hasNode(early, group('child'))).toBe(true)
+    expect(ids(early.claims)).toEqual([])
+    expect(early.membership.has('child')).toBe(false)
+    expect(JSON.stringify(early)).not.toContain('parent')
+    const late = selectVisible(made, reader(1))
+    expect(ids(late.claims)).toEqual(['part'])
+    expect(late.membership.get('child')).toEqual(['parent'])
+  })
+
+  it('[GR-18] lists the parent group of a child group in `membership`', () => {
+    const made = handMade({
+      entities: ['a'],
+      groups: ['child', 'parent'],
+      names: [
+        name('name-a', entity('a'), 0),
+        name('name-child', group('child'), 0),
+        name('name-parent', group('parent'), 0),
+      ],
+      claims: [
+        claim('member-a', entity('a'), group('child'), 0, membership),
+        claim('part', group('child'), group('parent'), 1, membership),
+      ],
+    })
+    const early = selectVisible(made, reader(0))
+    expect(early.membership.get('a')).toEqual(['child'])
+    expect(early.membership.has('child')).toBe(false)
+    const late = selectVisible(made, reader(1))
+    expect(late.membership.get('child')).toEqual(['parent'])
+    // A group node holds no parent. The claim is the only link.
+    expect(node(late, group('child'))).not.toHaveProperty('parentId')
+  })
+
+  it('[GR-19] moves a child group to its new parent only when the reader learns the change', () => {
+    const made = handMade({
+      entities: ['a'],
+      groups: ['child', 'new-parent', 'old-parent'],
+      names: [
+        name('name-a', entity('a'), 0),
+        name('name-child', group('child'), 0),
+        name('name-new', group('new-parent'), 0),
+        name('name-old', group('old-parent'), 0),
+      ],
+      claims: [
+        claim('part-old', group('child'), group('old-parent'), 0, {
+          ...membership,
+          happensUntil: dateBound(1),
+        }),
+        claim('part-new', group('child'), group('new-parent'), 1, membership),
+      ],
+    })
+    const early = selectVisible(made, reader(0))
+    expect(early.membership.get('child')).toEqual(['old-parent'])
+    expect(byId(early.claims, 'part-old').ended).toBe(false)
+    const late = selectVisible(made, reader(1))
+    expect(late.membership.get('child')).toEqual(['new-parent'])
+    expect(byId(late.claims, 'part-old').ended).toBe(true)
   })
 
   it('[SP-05] shows the truth of `belief-ding` as unknown at limit 1 and as false at limit 2', () => {

@@ -3,6 +3,11 @@
 Date: 2026-12-26
 Status: design approved; plan for steps 1 and 2 written
 
+Changed on 2027-01-01: a group is a node like any other, a child group is joined to its
+parent by a membership claim, levels have one rule for every node, and the map has two
+views (individual and framed). See 3.1, 3.2, 3.5, 4.2 and 4.3. A merged frame is later
+work (4.8). A period is visible from the start (3.4).
+
 ## 1. What Gossiper is
 
 Gossiper is a web app that shows relationships, events and gossip between characters as an
@@ -23,6 +28,8 @@ the author and the naming style with them. It does not share code, tech or visua
 | Line content | A line can carry any gossip: relationship, form of address, thoughts, beliefs, debts and more. Lines have a direction. Several lines can exist between the same two characters. |
 | Certainty and sources | Every claim, event, name, order link and "known by" entry has a certainty label and at least one source. The labels are: canon, author statement (fanbook), implied, fan theory. Entities and groups have neither. They only exist. Their names and claims carry the proof. |
 | Knowledge | "Known by" is the only way to say who knows what. There is no "secret" kind. When the list is not empty, anyone who is not in "known by" does not know. An empty list means "not recorded". See 3.6. |
+| Groups | A group is a node like any other. A relation between a group and a character, or between two groups, is a normal claim with its own start and end. A group has no parent field. A child group is joined to its parent group by a membership claim. See 3.1 and 3.5. |
+| Two views of groups | The "group by" setting chooses the view. None is the individual view: every group on the map is a plain node. One kind is the framed view: the groups of that kind are frames around their members. Every group on the map is always drawn, as a frame or as a node. See 4.2. |
 | Same person | Faces are never merged. Each face is its own entity. A `same-person` claim links two entities that are one person. See 3.6. |
 | Data storage | A database with an admin page. |
 | Who writes | Only the owner approves. Agents only propose. Visitors only read. |
@@ -44,10 +51,10 @@ the author and the naming style with them. It does not share code, tech or visua
 | **Universe** | One story world and everything told in it, in every version (web novel, light novel, manga, anime). Shown as 作品 in the interface. It holds its versions (see 3.7) and the in-world calendar. For real-world gossip later, a universe is one area of the real world. |
 | **Entity** | A character, and later a real person. Has one permanent ID. Short description, image. An entity is always one node. When two entities are the same person, a `same-person` claim links them. See 3.6. An entity stores no "reader learns at" and no "applies to". Both are computed from its names. See 3.7. An entity has no in-world time of its own. |
 | **Name** | A name of an entity or a group. See 3.3. |
-| **Group** | Something entities belong to. Has a kind (family, company, temple, duchy, noble rank, retainer group and so on) and an optional parent group. It has no plain name field. Its names are Name records, so a group has names over time as an entity does. |
+| **Group** | Something entities belong to. A group is a node like an entity: it has claims, a level and a place on the map. Has a kind (family, company, temple, duchy, noble rank, retainer group and so on). It has no plain name field. Its names are Name records, so a group has names over time as an entity does. It has no parent field. A child group is joined to its parent group by a claim of kind membership, from the child to the parent. The claim has a start, an end and a "reader learns at" like any claim. So a group can change its parent over time. |
 | **Claim** | One line or one fact. See 3.2. |
 | **Event** | Something that happened. Lists its participants and each one's role. A participant is an entity or a group. A group participant means the group itself took part, for example a contract between two companies or a war between two duchies. It does not mean that every member took part. An event where only members took part names those entities, not the group. Has in-world time. See 3.4. |
-| **Period** | A named span of in-world time. Can sit inside another period. |
+| **Period** | A named span of in-world time. Can sit inside another period. A period is visible from the start. It may carry an optional "reader learns at". See 3.4. |
 | **Source** | Where a fact comes from: publication (a novel volume, a fanbook, a web page), chapter or fanbook Q&A number, link. A source reference on a record can also name the step of the reference version (the volume) and a chapter number. Both are optional. They allow a finer reader's limit later, for example by chapter. |
 
 Rules for all records:
@@ -69,7 +76,7 @@ about A alone and has no B.
 | Field | Meaning |
 |---|---|
 | From, toward | Entity to entity, entity to group, group to group, or one entity alone for a `fact`. |
-| Direction | One-way or mutual. The kind decides it. Only `relationship` and `other` store this field. Address, thought, debt and belief are always one-way. `same-person` is always mutual. A membership goes from entity to group. A fact has none. A feeling that both sides have is two claims, one each way. The map then marks the pair "two ways, different". |
+| Direction | One-way or mutual. The kind decides it. Only `relationship` and `other` store this field. Address, thought, debt and belief are always one-way. `same-person` is always mutual. A membership goes from the member to the group. The member is an entity, or a child group that is part of a parent group. A fact has none. A feeling that both sides have is two claims, one each way. The map then marks the pair "two ways, different". |
 | Kind | From an open list (below). A new kind is a new row, not a code change. |
 | Sub-type | For relationships: family, romance, employment, loyalty, rivalry and so on. Sets line colour. |
 | Content | A short label for the map and a longer note for the panel. TW Mandarin. The Japanese original is stored for every form of address, and for other text when the translation loses meaning. |
@@ -94,7 +101,7 @@ Starting kinds:
 | Fact (`fact`) | None. One entity alone. | A fact about A, for example a character's true origin. Shown in the node panel and the profile, not as a line. |
 | Same person (`same-person`) | Mutual | A and B are the same person. See 3.6. |
 | Debt or favour | One-way | A owes B |
-| Membership | Entity to group | A belongs to this group, from when until when |
+| Membership | Member to group | A belongs to this group, from when until when. A is an entity or a child group. |
 | Belief | One-way | What A believes about B, true or false. See 3.6. |
 | Other gossip | Either | Anything else worth recording |
 
@@ -108,7 +115,7 @@ openly stays one entity with names over time. For example 梅茵 becomes 羅潔�
 says when two entities are used.
 
 A group has names over time in the same way. Every rule in this section holds for a group
-and its frame as it does for an entity and its node.
+and its node or frame as it does for an entity and its node.
 
 | Field | Meaning |
 |---|---|
@@ -122,7 +129,7 @@ and its frame as it does for an entity and its node.
 
 Rules:
 
-- A node label or a frame label shows the main name that is valid at the playhead and
+- The label of a node or of a frame shows the main name that is valid at the playhead and
   inside the reader's limit. Section 3.4 says when a name is valid.
 - Until step 3 there is no playhead. A temporary rule picks the current name then. See
   the row "The current name" in 4.3.
@@ -167,7 +174,7 @@ The app computes the order:
 #### Reading order is never in-world time
 
 Authors often mix timelines. So the place of an event in the books says nothing about
-when it happened inside the story. The app never uses reading order as in-world time. Two temporary rules of 4.3 use "reader learns at" until step 3, because there is no playhead yet: the current name, and the frame of an entity in two groups of the same kind (the membership the reader learned first). Step 3 replaces both with in-world rules.
+when it happened inside the story. The app never uses reading order as in-world time. Two temporary rules of 4.3 use "reader learns at" until step 3, because there is no playhead yet: the current name, and the frame of a node in two groups of the same kind (the membership the reader learned first). Step 3 replaces both with in-world rules.
 
 | Rule | Detail |
 |---|---|
@@ -200,6 +207,19 @@ In both modes the reader's limit still hides what the reader has not learned. So
 a membership or a name counts as ended for a viewer only when that viewer can see its end.
 Until then it is shown as current.
 
+#### Periods
+
+A period is visible from the start. Its name and its place in time usually give nothing
+away, so a period needs no "reader learns at".
+
+One exception: the name of a period can give a story event away, for example "after the
+war". Such a period may carry an optional "reader learns at". Before that step the period
+and its name are hidden. The code for this field comes in step 3. Until then the draft has
+no such field, and every period is visible.
+
+This is not the rule for a time bound. A bound that points to a period keeps its own
+optional "reader learns at" (see "Time bounds" above).
+
 ### 3.5 Computed values
 
 Nobody writes these by hand. All of them count only records the viewer may see.
@@ -209,14 +229,19 @@ Nobody writes these by hand. All of them count only records the viewer may see.
   entities, two groups, or an entity and a group.
 - **Importance:** the count of visible claims and events per entity or group. Sets node size.
 - A group participant counts only for the group itself, never for its members.
-- **Level:** the number of steps from the anchor at the playhead. A `same-person` claim
-  counts as a normal tie. An ended claim does not count. A claim counts as ended only
-  when the viewer can see its end (3.4). An entity with no path of current claims to the
-  anchor has no level and is not drawn, at any depth. Four more rules:
-  - A membership is not a tie. Two members of one group are not neighbours because of it.
-  - A claim between two groups does not tie the members of the two groups.
-  - When a group is the anchor, the group and its members are level 0.
-  - A group takes the lowest level of its members that are on the map.
+- **Level:** the number of steps from the anchor at the playhead. There is one rule for
+  every node. An entity and a group are counted in the same way.
+
+  | Rule | Detail |
+  |---|---|
+  | One step | Every visible claim that has two ends and has not ended is one step. The kind does not matter: a membership is one step, and so is a `same-person` claim. The two ends do not matter: a claim between an entity and a group is one step, and a claim between two groups is one step. |
+  | Level 0 | The anchor node. When the anchor is a relation, both of its ends are level 0. Nothing else is level 0. |
+  | A group | A group has its own level. The members of a group are one step from it. So when a group is the anchor, its members are level 1. |
+  | An ended claim | It does not count. A claim counts as ended only when the viewer can see its end (3.4). |
+  | A fact | It has one end, so it joins nobody. |
+  | No path | A node with no path of current claims to the anchor has no level and is not on the map, at any depth. |
+  | Depth | A node whose level is more than the chosen depth is not on the map. |
+  | The anchor is not visible | No node has a level. The app picks another anchor first (4.3). |
 
 ### 3.6 Knowledge, beliefs and same person
 
@@ -405,7 +430,7 @@ Certainty and "known by" already exist. The model does not need a redesign.
 
 | Area | Content |
 |---|---|
-| Centre | The graph. Nodes inside group frames. |
+| Centre | The graph. Entity nodes and group nodes. In the framed view some groups are frames around their members (4.2). |
 | Top bar | Universe title, search, the "I have read up to" selector, filters for claim kind and certainty, "group by" selector, line mode switch, and a legend of the line colours. |
 | Bottom | Timeline control, with a switch between volume order and in-world order. |
 | Right panel | Opens for a selected node, line or group. On small screens it is a sheet from the bottom. |
@@ -413,7 +438,7 @@ Certainty and "known by" already exist. The model does not need a redesign.
 ### 4.2 Graph
 
 - **Selection:** a node, a line or a group can be selected.
-- **A visible entity that is not on the map:** the viewer may see an entity or a group
+- **A visible node that is not on the map:** the viewer may see an entity or a group
   that the map does not draw. It has no level, or it is past the chosen depth, or every
   tie it has toward the anchor has ended.
 
@@ -425,22 +450,24 @@ Certainty and "known by" already exist. The model does not need a redesign.
   | "Make anchor" | Its panel has the "make anchor" button, like every panel. Only this button puts it on the map. |
   | A pair | The same holds for a pair when one of its two ends is not on the map. |
 - **Anchor and depth:** the selected item can be made the anchor. The reader picks a depth
-  of 1, 2, 3 or all. Only items within that many steps are shown. Default anchor: the main
+  of 1, 2, 3 or all. Only nodes within that many steps are shown. Groups are counted like
+  entities (3.5). Default anchor: the main
   character. Default depth: 2.
 - **Line mode:** a switch. *Single* draws one line per pair, in several colours: one part
   per claim kind on the pair. *Multiple* draws one curved line per claim kind for a pair,
   not one per claim. Clicking a line of a kind opens the line panel for the pair and
   shows all claims of that kind.
 - **Kind order:** one fixed order is used everywhere: same-person, relationship,
-  membership, debt, address, thought, belief, fact, other. A membership is never drawn as
-  a line, and a fact has no second end. So these two never become a part of a line. They
-  stay in the list so that panels and lines use one order.
+  membership, debt, address, thought, belief, fact, other. A fact has no second end, so
+  it never becomes a part of a line. It stays in the list so that panels and lines use
+  one order. A membership becomes a line, or a part of a line, when no frame shows it
+  (see "Two views" below).
 - **Parts of a single line:**
 
   | Rule | Detail |
   |---|---|
   | One part per kind | Each claim kind that is visible on the pair gets one part. All parts have the same length. |
-  | Order | The parts follow the kind order. They are counted from the entity with the lower ID. So a pair looks the same whichever entity is named first. |
+  | Order | The parts follow the kind order. They are counted from the end with the lower node key. So a pair looks the same whichever end is named first. |
   | Colour | Each kind has its own colour. The relationship part uses the colour of the sub-type of the top relationship, by the sort under "Main claim". |
   | Grey part | A part is grey when every visible claim of that kind has ended. |
   | Same person | `same-person` needs no special rule. It is first in the kind order, so it gets the first part, in its own colour. |
@@ -485,45 +512,77 @@ Certainty and "known by" already exist. The model does not need a redesign.
   - Colour alone is not enough. The legend, the label and the line panel carry the same
     information. The line panel shows one count per claim kind for the pair, in the
     heading of the kind (see 4.5). A single line has no badges.
-- **Group frames:** the "group by" selector picks which kind of group draws the frames,
-  because an entity belongs to several groups at once. One exception: when a group is the
-  anchor, its frame is always drawn, also when its kind is not the chosen kind, and also
-  when it has no current member the viewer may see (see 4.3).
-- **Group lines:** claims between groups are drawn between frames. A group has a frame
-  only when its kind is the kind chosen in "group by", or when it is the anchor. So a claim between two groups is
-  drawn only when both groups have a frame.
+- **Two views:** the "group by" selector chooses the view. There is no other control for
+  it. One rule holds in both views: **every group on the map is always drawn**, as a frame
+  or as a plain node. So no node is on the map without a visible reason.
+
+  | "Group by" | View | What is drawn |
+  |---|---|---|
+  | None | Individual view | Every group on the map is a plain node, like an entity. A membership is a line between the member and the group. The membership of a child group in its parent group is a line between the two group nodes. |
+  | One kind | Framed view | The groups of that kind are frames around their members. Every other group on the map is a plain node with membership lines. |
+
+  Rules of the framed view:
+
+  | Rule | Detail |
+  |---|---|
+  | What a frame holds | Its current members that are on the map: entities and child groups. |
+  | A membership that a frame shows | It has no line. The frame shows it. |
+  | Every other membership | It is a line, as in the individual view. The line goes to the plain node of the group, or to its frame. |
+  | A child group whose parent is a frame | It is inside the frame of its parent. When the child is a frame too, it is a nested frame. When it is of another kind, it is a plain node inside the frame. |
+  | A node in two groups of the chosen kind | One frame holds it (see 4.3). Its membership of the other group is a line to that frame. |
+  | A group of the chosen kind that holds no node on the map | It is a plain node. A frame needs something inside it. The anchor group is the exception (next row). |
+  | The anchor is a group | It always gets a frame, also when its kind is not the chosen kind, and also when it has no current member the viewer may see (see 4.3). Its members sit inside the frame at the centre. |
+  | A child group of the anchor group that is a frame itself | It is drawn as its own frame, outside the anchor frame, with a membership line between the two frames. No frame is nested inside the anchor frame. The anchor frame is a small circle at the centre. A nested frame would have to reach out to the rings, and the anchor frame would then cover most of the map. |
+  | A group past the depth | It is not on the map, so it is not a frame. A node on the outermost ring can so have no frame, though it is in a group of the chosen kind. |
+
+  In the individual view an anchor group is a plain node at the centre.
+- **Group lines:** a claim between two groups, or between an entity and a group, is drawn
+  like any other line. It ends at the plain node of the group, or at its frame. Every
+  group on the map is drawn, so such a line is drawn whenever both of its ends are on
+  the map.
+- **Merged frame (later):** a frame can be merged into one box. See 4.8.
 
 ### 4.3 Anchored layout
 
 | Rule | Detail |
 |---|---|
 | The anchor is at the centre | It never moves over time. |
-| Distance shows level | Level 1 on the first ring, level 2 on the second, and so on. |
-| Direction shows group | Each group has a sector. Members stay together. |
+| Distance shows level | Level 1 on the first ring, level 2 on the second, and so on. A group that is a plain node sits on the ring of its level, like an entity. One exception, in the framed view: the members of an anchor group are level 1, and they sit inside the anchor frame at the centre. |
+| Direction shows group | In the framed view each frame has a sector. Its members stay together. A nested frame keeps its members together inside the sector of its parent. In the individual view there are no sectors. |
 | Direction does not follow the playhead | Sectors are computed from everything inside the reader's limit, not from one moment. So moving the playhead does not change a node's direction. |
 | What can change a direction | A change of one of these: anchor, depth, "group by", version, the reader's limit. |
-| An entity in two groups of the same kind | It uses one group for its frame. Until step 3 (a temporary rule, because there is no playhead yet): the group whose membership the reader learned first (the lower "reader learns at"; on a tie the lower group id). From step 3: the group it joined first in in-world order. |
+| A node in two groups of the chosen kind | One frame holds it. Until step 3 (a temporary rule, because there is no playhead yet): the group whose membership the reader learned first (the lower "reader learns at"; on a tie the lower group id). From step 3: the group it joined first in in-world order. Its membership of the other group is a line to that frame. The same rule picks the parent frame of a child group with two parents. A member of an anchor group is always held by the anchor frame. |
 | The current name of an entity or a group | Until step 3 (a temporary rule, because there is no playhead yet): among the main names the viewer may see, the ones that have not ended come first, and then the name with the highest "reader learns at" is used. From step 3: the main name that is valid at the in-world playhead (see 3.3). |
-| Distance can change over time | An entity moves inward or outward when its level changes. |
-| A tie ends | An ended tie does not count for the level. So the entity moves outward, to the level that its other ties give. |
-| Every tie toward the anchor has ended | The entity has no level. It is treated like any entity with no path to the anchor: it is not drawn, at any depth. Its ended lines are not drawn either, because a line needs both ends on the map. |
+| Distance can change over time | A node moves inward or outward when its level changes. |
+| A tie ends | An ended tie does not count for the level. So the node moves outward, to the level that its other ties give. A membership is a tie like any other claim. |
+| Every tie toward the anchor has ended | The node has no level. It is treated like any node with no path to the anchor: it is not drawn, at any depth. Its ended lines are not drawn either, because a line needs both ends on the map. |
 | Changing the anchor | The map rearranges with an animation. |
 
-An anchor can be an entity (one node at the centre), a group (its frame at the centre)
-or a relation (both of its ends at the centre).
+An anchor can be an entity (one node at the centre), a group or a relation (both of its
+ends at the centre).
+
+A group as the anchor:
+
+| View | What is at the centre |
+|---|---|
+| Individual view | The plain node of the group. Its members are level 1 and sit on ring 1, each with a membership line. |
+| Framed view | The frame of the group, whatever "group by" says. Its members are level 1 and sit inside the frame. A level 1 node that is not a member sits on ring 1, outside the frame. |
 
 A relation as the anchor. Any line on the map can be made the anchor. A line joins two
-entities, two groups, or an entity and a group.
+entities, two groups, or an entity and a group. A membership line can be the anchor too.
 
 | Rule | Detail |
 |---|---|
-| Two entities | Both entities sit at the centre, side by side. Both are level 0. |
-| Two groups | Both group frames sit at the centre, side by side. The two groups and every current member of either group are level 0. |
-| An entity and a group | The entity sits beside the group's frame. The entity, the group and every current member of the group are level 0. |
+| Levels | The two ends are level 0. Nothing else is. The members of a group end are level 1. |
+| Individual view | The two ends sit at the centre, side by side, as two plain nodes. This is the same for two entities, two groups, or an entity and a group. |
+| Framed view, two entities | Both entities sit at the centre, side by side. |
+| Framed view, two groups | Both group frames sit at the centre, side by side, each with its current members inside. |
+| Framed view, an entity and a group | The entity sits beside the group's frame. |
 | Left and right | The end with the lower node key is on the left. The other end is on the right. |
 | Space between the two | The two frames never overlap. Their distance depends only on the number of members in each. |
-| An entity in both groups | It is drawn once, in the frame of the left group. In panels it is a member of both groups. |
-| Frames | Both anchor frames are always drawn, whatever "group by" says. A group with no current member the viewer may see gets the empty frame with its text (see below). The other group is drawn as normal. |
+| A node in both groups | It is drawn once, in the frame of the left group. Its membership of the right group is a line to that frame. In panels it is a member of both groups. |
+| One end is a member of the other | The two ends still sit side by side. The member end is not inside the frame of the other end. |
+| Frames | In the framed view both anchor frames are always drawn, whatever kind "group by" names. A group with no current member the viewer may see gets the empty frame with its text (see below). The other group is drawn as normal. |
 | The line between the two | It is drawn and can be selected. |
 | The playhead | The two centres do not move when the playhead moves. They change only with the anchor, depth, "group by", version or the reader's limit. |
 
@@ -533,8 +592,8 @@ A group anchor with no current member the viewer may see:
 |---|---|
 | When it happens | The viewer may see the group, and one of these holds. The viewer may see no member of it inside the reader's limit and the chosen version. Or every member the viewer may see has left the group. |
 | The anchor is accepted | The map does not fall back to the default anchor, and it shows no "anchor replaced" notice. |
-| What the map shows | The empty frame of the group at the centre, with its name. Nothing else is drawn. |
-| The explanation | A short text inside the frame. It is one text, true in both cases: this group has no current member you can see. |
+| What the map shows | Framed view: the empty frame of the group at the centre, with its name. Individual view: the plain node of the group at the centre. A node that another current claim joins to the group is drawn as normal. When there is no such claim, nothing else is drawn. |
+| The explanation | A short text under the name, in both views. It is one text, true in both cases: this group has no current member you can see. |
 
 Further rules:
 
@@ -542,8 +601,13 @@ Further rules:
   anchor, depth, "group by", version, the reader's limit, playhead and line mode.
 - If the viewer may see the anchor, but the anchor has not yet appeared at the playhead,
   the anchor is drawn faint at the centre. "Drawn faint" applies only to this case.
-- An entity the viewer may not see is never drawn, not even faint.
+- An entity or a group the viewer may not see is never drawn, not even faint.
 - When a ring is too crowded, groups fold into one frame with a count and open on click.
+  This is step 8. It can use the box of the merged frame (4.8).
+- Memberships that the viewer sees as current can form a loop of groups, because the end
+  of one of them is not visible yet. The layout must not loop then. It decides the frame
+  that holds each group in group id order, and a group never goes inside a frame that is
+  already inside it.
 
 Shared links:
 
@@ -554,7 +618,7 @@ Shared links:
 | The anchor is not visible to the receiver | The map uses the universe's default anchor and shows a short notice. |
 | The default anchor is not visible either | The map uses the first entity the reader may see, in id order, and shows a short notice. |
 | The reader may see no entity at all | The map is empty and shows a notice. This is the only case where the map draws nothing at all. |
-| The anchor is a group with no current member the viewer may see | The anchor is kept. The map shows the empty frame with a short text (see above). This is not a fallback case. |
+| The anchor is a group with no current member the viewer may see | The anchor is kept. The map shows the empty frame, or the plain node in the individual view, with a short text (see above). This is not a fallback case. |
 | The playhead is past the receiver's limit | The playhead moves to the limit. |
 
 ### 4.4 Timeline control
@@ -601,10 +665,14 @@ The spoiler filter uses "reader learns at" in both modes.
   An event can be in both lists.
 - When the line panel is opened from
   a line of one kind in multiple mode, that kind is highlighted and scrolled into view.
-- The group panel lists current members, the group's claims and its events. Its events
+- The group panel lists current members, the groups it is part of, the group's claims
+  and its events. A member is an entity or a child group. "Part of" lists the parent
+  groups: the groups that this group is a current member of. Its events
   are the visible events that name the group as a participant. Events of its members are
   not listed there. A group-level event is not listed in the panels of the members. Members who
   have left, as the viewer sees it, are listed in the folded ended block.
+- A membership line opens the line panel, like any other line. The panel has a membership
+  block for the pair.
 - A panel also opens for a visible entity or group that is not on the map (see 4.2). The
   map does not change then.
 - The profile page shows names over time, groups over time, facts, a small graph of the
@@ -627,7 +695,7 @@ The third axis is time. The 2D map is stacked once per moment.
 | Entity | A vertical thread |
 | Relationship | A ribbon between two threads, over the span it lasts |
 | Event | A knot joining the threads involved |
-| Group | A bundle of threads |
+| Group | A thread of its own in the individual view. A bundle of the threads of its members in the framed view. |
 | Playhead | A plane. Its cut through the threads is the 2D map. |
 | Reader's limit | A ceiling. Nothing above it is drawn. |
 
@@ -639,6 +707,22 @@ Known risks: no ready-made library, clutter from long relationships, labels that
 to read, gaps in in-world mode where hidden events sit, and phone use. A small test is
 built after the time features work (step 3). The owner then decides to develop it, change
 it or drop it. The first version does not depend on it.
+
+### 4.8 Merged frame (later)
+
+This is not in the first version, and it has no build step yet. It comes after part 1 of
+the map (build step 2).
+
+| Rule | Detail |
+|---|---|
+| What it is | In the framed view the reader can merge a frame into one box. The members of the group are not drawn. |
+| Lines | The lines of the members go to the box. |
+| Opening | The reader can open the box again. The frame then shows its members as before. |
+| How it is built | In our own pure code, as one more step between the layout and the elements. No new package. |
+| Crowded rings | The folding of crowded groups (4.3, step 8) can use the same box. |
+
+To decide when it is built: how several lines from one box to the same node are shown,
+and whether the choice is kept in a shared link.
 
 ## 5. Architecture
 
@@ -750,6 +834,9 @@ Rules for agents:
   assumed rule covers it (3.6). Do not guess.
 - When the reader or a character takes two faces for different people, propose two
   entities and a `same-person` claim. Never propose one entity for them.
+- When a group is part of another group, propose a membership claim from the child group
+  to the parent group, with its start and end like any claim. A group has no parent
+  field.
 - A claim, event, name or order link without a source or a certainty label is rejected by
   the ingest script.
 - A claim, event or name that applies to the reference version and has no "reader learns
@@ -795,7 +882,7 @@ Rejection reasons are saved and given to agents in later runs.
 | Step | What is built | Result |
 |---|---|---|
 | 1. Model and sample data | The model as types and validation, the snapshot builder, a made-up test universe that covers every hard case, and a small 小書痴的下剋上 sample of about 10 characters. In the sample, one key pair is collected the way step 7 will collect, as a trial. The trial shows the review cost and the source quality before the admin page is designed. | The model is proven on the hard cases: a name change, a fact that one character learns later, a false belief whose truth the reader learns later, two entities with a `same-person` link, a group change, an undated event, an event whose order differs between two versions, a relationship whose end the reader learns later |
-| 2. Map, read-only | Graph, frames, anchor and depth, line modes, panels, the "I have read up to" control with the spoiler notice | The sample data can be explored |
+| 2. Map, read-only | Graph, the individual view and the framed view, anchor and depth, line modes, panels, the "I have read up to" control with the spoiler notice | The sample data can be explored |
 | 3. Time | Both timelines, playhead, names over time, the "known by" list in panels with the "assumed" label, frames by in-world joining order | The map changes over the story |
 | 3b. Time-axis test | A small 3D test with the sample data | The owner decides whether to continue it |
 | 4. Profile page | Full page with small graph and forms of address table | One character can be read in depth |
@@ -836,6 +923,8 @@ has an ID, one concrete example, the expected result and a status.
 - Visitor accounts, comments, open contribution
 - More editors
 - Point-of-view mode (the data model supports it from the start, see 3.6)
+- Merged frames: a frame as one box without its members (see 4.8)
+- The optional "reader learns at" of a period (step 3, see 3.4)
 - Fan stories from a point of view (see section 10)
 - The version selector and the compare view (the data model has versions from the start, see 3.7)
 - Server functions for ingest and publish, a publish button, and release storage with a

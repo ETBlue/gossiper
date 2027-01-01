@@ -287,6 +287,28 @@ describe('buildSnapshot: other fields', () => {
     expect(byId(buildSnapshot(d, now).events, 'ev-deal').participants).toEqual(participants)
   })
 
+  it('[GR-18] keeps the membership of a child group in its parent group as a claim', () => {
+    const child = { type: 'group' as const, id: 'guild' }
+    const parent = { type: 'group' as const, id: 'house' }
+    const d = draft({
+      versions: [ln()],
+      groups: [
+        { id: 'guild', kind: 'company' },
+        { id: 'house', kind: 'family' },
+      ],
+      names: [name('name-guild', child), name('name-house', parent)],
+      claims: [claim('c-part', { kind: 'membership', from: child, to: parent })],
+    })
+    const built = buildSnapshot(d, now)
+    const kept = byId(built.claims, 'c-part')
+    expect(kept.from).toEqual(child)
+    expect(kept.to).toEqual(parent)
+    expect(kept.direction).toBe('one-way')
+    // A group holds no parent. The claim is the only link.
+    expect(byId(built.groups, 'guild')).toEqual({ id: 'guild', kind: 'company', learnAt: { ln: 0 } })
+    expect(Snapshot.safeParse(built).success).toBe(true)
+  })
+
   it("[KN-04] copies certainty and sources to a knownBy entry that has neither", () => {
     const d = draft({
       versions: [ln()],
