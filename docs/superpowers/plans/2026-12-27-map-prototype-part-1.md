@@ -1349,7 +1349,7 @@ Rules (design 4.2 and 4.3):
    slots are: every node inside it that has a position. That is every entity and every
    plain group node that it holds, directly or through nested frames, and every empty
    frame inside it. A nested frame that holds a node is not a slot: its nodes are.
-   Sort the slots by frame path (rule 7), then by node key. So the nodes of one nested
+   Sort the slots by frame path, compared id by id (rule 7), then by node key. So the nodes of one nested
    frame are next to each other.
    A group anchor with n slots: the slots are on a circle of radius `45 / sin(π / n)`
    for n ≥ 2, first slot at angle `-π/2`, going clockwise. With 1 slot: it is at
@@ -1391,8 +1391,13 @@ Rules (design 4.2 and 4.3):
    proportion to weight. The first sector starts at `-π/2` and sectors go clockwise.
 7. **Rings.** A ring node at level L sits on ring L. Inside its sector, the nodes of one
    ring are sorted by frame path, then by node key, and spread evenly. The frame path of a
-   node is the ids of the frames that hold it, from the outermost to the innermost,
-   joined with `/`. So the nodes of a nested frame stay next to each other. With k nodes
+   node is the list of the ids of the frames that hold it, from the outermost to the
+   innermost. Compare two paths id by id: the first pair of ids that differ decides, by
+   the text order used for ids elsewhere. When one path is the start of the other, the
+   shorter path is first. Do not join the ids into one string and compare the strings:
+   `-` sorts before `/`, so the joined paths `t/a`, `t/a-b`, `t/a/c` would put a node
+   of frame `a-b` between two nodes of frame `a` (`GR-35`). So the nodes of a nested
+   frame stay next to each other. With k nodes
    in a sector that spans angle A from angle S, node i sits at `S + A × (i + 0.5) / k`.
 8. **Radius.** Ring L starts at `L × RING_GAP`. If any two neighbours on the ring would be
    closer than `MIN_NODE_GAP`, raise the radius until they are not. A ring is never less
@@ -1449,8 +1454,11 @@ the chosen kind (design 4.2).
   | `LY-11` | The same, but both memberships are learned at step 0 | `membership` of `a` is `['fam-1', 'fam-2']` (lower group id first). `frames.get('fam-1')` holds `entity:a`. `fam-2` is an empty frame with a position on ring 1. |
   | `GR-23` | Test universe, anchor `jia`, depth `'all'`, `groupBy: 'company'` | `frames` has 2 keys. `guild` holds `entity:ji`, `entity:wu` and `group:shop`. `shop` holds `entity:geng` and `entity:yi`. So the frame of `shop` is nested in the frame of `guild`. 12 positions: 9 entities, and `group:house-a`, `group:house-b` and `group:temple` as plain nodes. No position for `group:shop` or `group:guild`. On ring 1, `ji` and `yi` are next to each other: both have the top frame `guild`. |
   | `GR-23` | The same, limit 0 | `shop` is not nested: the reader has not learned `member-shop-guild`. `guild` holds `entity:ji` and `entity:wu` only. `shop` holds `entity:bing` and `entity:yi`. |
-  | `GR-26` | Test universe, anchor group `guild`, depth 2, `groupBy: 'company'` | `frames`: `guild` holds `entity:ji`, `entity:wu` and `group:shop`. `shop` holds `entity:geng` and `entity:yi`. The anchor frame has 4 slots, on a circle of radius `45 / sin(π / 4)`, about 63.64: `ji` `(0, -63.64)`, `wu` `(63.64, 0)`, `geng` `(0, 63.64)`, `yi` `(-63.64, 0)`, within 0.01. The slots of `shop` come after the direct members, because the frame path `guild/shop` sorts after `guild`. `anchorCentres` has `guild` at `(0, 0)`. `rings.get(1)` is about 243.64 and `rings.get(2)` about 423.64. No node is on ring 1. 4 nodes are on ring 2: `jia`, `mask`, `ding` and `group:house-b`. 8 positions. |
+  | `GR-26` | Test universe, anchor group `guild`, depth 2, `groupBy: 'company'` | `frames`: `guild` holds `entity:ji`, `entity:wu` and `group:shop`. `shop` holds `entity:geng` and `entity:yi`. The anchor frame has 4 slots, on a circle of radius `45 / sin(π / 4)`, about 63.64: `ji` `(0, -63.64)`, `wu` `(63.64, 0)`, `geng` `(0, 63.64)`, `yi` `(-63.64, 0)`, within 0.01. The slots of `shop` come after the direct members, because the frame path `guild`, `shop` sorts after the path `guild`, which is its start. `anchorCentres` has `guild` at `(0, 0)`. `rings.get(1)` is about 243.64 and `rings.get(2)` about 423.64. No node is on ring 1. 4 nodes are on ring 2: `jia`, `mask`, `ding` and `group:house-b`. 8 positions. |
   | `GR-33` | The same, depth 1 | `yi` and `geng` are level 2, so they are not on the map. `shop` is an empty frame nested in the anchor frame: `frames.get('shop')` is an empty list, and `frames.get('guild')` holds `entity:ji`, `entity:wu` and `group:shop`. 3 slots on a circle of radius `45 / sin(π / 3)`, about 51.96: `ji` `(0, -51.96)`, `wu` `(45, 25.98)`, `group:shop` `(-45, 25.98)`, within 0.01. `rings.get(1)` is about 231.96. 3 positions. |
+  | `GR-35` | Hand-made: families `t`, `a`, `a-b` and `c`. `a` and `a-b` are members of `t`. `c` is a member of `a`. `x1` is in `a`, `x2` is in `a-b`, `x3` is in `c`. Entity `z` has one claim to each of `x1`, `x2` and `x3`. Anchor `z`, depth `'all'`, `groupBy: 'family'`. | Three levels of frames. `frames`: `t` holds `group:a` and `group:a-b`. `a` holds `entity:x1` and `group:c`. `a-b` holds `entity:x2`. `c` holds `entity:x3`. The frame paths are `t`, `a` for `x1`, `t`, `a`, `c` for `x3`, and `t`, `a-b` for `x2`. So the order on ring 1 is `x1`, `x3`, `x2`: the two nodes inside `a` are next to each other. `x1` `(155.88, -90)`, `x3` `(0, 180)`, `x2` `(-155.88, -90)`, within 0.01. `z` `(0, 0)`. 4 positions. Joined strings would give `x1`, `x2`, `x3`. |
+  | `GR-25` | The `GR-35` data, with no `x3` and no claim to it. Anchor `z`, depth `'all'`, `groupBy: 'family'`. | An empty frame nested in a frame that is not the anchor. `c` is level 3 (`x1` 1, `a` 2, `c` 3) and holds no node. `frames.get('c')` is an empty list, and `frames.get('a')` holds `entity:x1` and `group:c`. `group:c` has a position on the ring of its level: `(0, 540)`. `x1` `(180, 0)`, `x2` `(-180, 0)`. `rings.get(2)` is 360 and no node is on ring 2. 4 positions. The frame of `a` is drawn around `x1` on ring 1 and the empty frame on ring 3. |
+  | `GR-26` | The `GR-35` data. Anchor group `t`, depth `'all'`, `groupBy: 'family'`. | A frame nested in a nested frame, inside the anchor frame. `frames` is the same as in the `GR-35` row. The anchor frame has 3 slots, in the order `x1`, `x3`, `x2`, on a circle of radius about 51.96: `x1` `(0, -51.96)`, `x3` `(45, 25.98)`, `x2` `(-45, 25.98)`, within 0.01. `x3` is level 3 and still sits at the centre. `rings.get(1)` is about 231.96, `rings.get(2)` about 411.96 and `rings.get(3)` about 591.96. `z` is level 3 and is the only ring node, at about `(0, 591.96)`. 4 positions. |
   | `GR-31` | Hand-made, the first `LY-08` data, depth 1, `groupBy: 'family'` | `levels` has `a` and the four entities. The two families are level 2, so they are not on the map. `frames` is empty. 5 positions. |
   | `GR-32` | Hand-made: entity `e` is in group `g`, with `m1` and `m2`. Pair anchor `e`, `g`, `groupBy: 'family'`. | `frames`: `g` holds `entity:m1` and `entity:m2`, and not `entity:e`. `e` is at `(-157.5, 0)`, beside the frame. The test universe has this case too: in the `LY-25` rows above, `shop` is part of `guild`, and `group:shop` is not in the list of `guild`. |
   | `GR-27` | Hand-made `Visible`: family `g1` is a member of family `g2`, and `g2` is a member of `g1`. Both claims have `ended: false`. `e1` is in `g1`, `e2` is in `g2`. Anchor `e1`, depth `'all'`, `groupBy: 'family'`. | No throw, and the call returns. `frames`: `g1` holds `entity:e1`. `g2` holds `entity:e2` and `group:g1`. `group:g2` is not in the list of `g1`. |
@@ -1472,8 +1480,8 @@ the chosen kind (design 4.2).
 
 ### Task 12: Cytoscape test
 
-The design says Cytoscape.js must be confirmed by a small test. This task answers six
-questions before real code is written. PR #7 added question 6.
+The design says Cytoscape.js must be confirmed by a small test. This task answers seven
+questions before real code is written. PR #7 added questions 6 and 7.
 
 **Files:** create `spike/cytoscape.html` and `spike/README.md`. Nothing in `src/`.
 
@@ -1490,6 +1498,7 @@ questions before real code is written. PR #7 added question 6.
   | 4 | Do node positions animate when they change? | Nodes move to new positions in about 400 ms, with no jump |
   | 5 | Can one edge show 3 colour parts with hard edges, using `line-fill: linear-gradient` with `line-gradient-stop-colors` and `line-gradient-stop-positions`? Try a straight edge and a curved edge. Try each one also with a dashed line style and with an arrow. | On both edges the 3 colours have hard edges (no blend), the dashes show, and the arrow shows. The first colour is at the source end. |
   | 6 | Can a compound node sit inside another compound node, as a nested frame? Can an edge join a plain node to a compound node that is not its parent, and a compound node to a compound node inside it? | A frame is drawn inside a frame, and the outer frame grows around it. Both lines are drawn and end at the border of the frame. |
+  | 7 | Does a nested frame inside an anchor frame stay clear of the direct members? The slots sit on one circle (Task 11, rule 4), and a nested frame is drawn as a box around its slots. When the nested frame holds more than half of the slots, its box can reach or cover a direct member. Draw this case: an anchor frame with 2 direct members and a nested frame with 6 nodes. That is 8 slots on a circle of radius `45 / sin(π / 8)`, about 117.6. The direct members are at `(0, -117.6)` and `(83.2, -83.2)`. The box around the 6 nested nodes goes from x -117.6 to 117.6 and from y -83.2 to 117.6, before padding. So the second direct member is on the top border of the box. Also draw 2 + 2 slots, as in the test universe (`GR-26`), which does not show the problem. | No direct member is inside or on the border of the nested frame, in both drawings. A reader can tell which nodes are in the nested frame. |
 
 - [ ] **Step 3.** Decide and write the decision in `spike/README.md`:
   - Questions 2, 3, 4 pass and 1 and 6 pass: use compound nodes for frames.
@@ -1497,6 +1506,9 @@ questions before real code is written. PR #7 added question 6.
     ourselves as rounded outlines around each frame's nodes, on an SVG layer under the
     graph that follows Cytoscape's pan and zoom. Lines between groups then join two
     invisible nodes placed at the frame centres.
+  - Question 7 does not decide the library. If it fails, report it to the owner with the
+    screenshot. The owner then chooses a new size rule for the anchor frame (Task 11,
+    rule 4), for example a circle of its own for each nested frame.
   - Question 2, 3 or 4 fails: **stop**. Report to the owner. Do not choose another library
     without the owner.
   - Question 5 fails: **stop**. Report to the owner and ask how single mode should look.
@@ -2144,9 +2156,11 @@ Rules for all panels:
   | | Open the page. Choose "everything" in the spoiler notice. | `jia` in the centre, depth 2, individual view. 6 entity nodes: `jia`, `yi`, `mask`, `ji`, `bing`, `xin`. 3 group nodes with their own shape: `house-a` on ring 1, `shop` and `guild` on ring 2. Membership lines join the members to them. A `same-person` line joins `xin` and `mask`. It is dashed. The `mask`–`ji` line is dashed too. |
   | | Set depth to 1, then all | Nodes leave and come back. With all, `ding`, `wu`, `geng` and the group `temple` are added on ring 3, and the group `house-b` on ring 4. All 9 entities and all 5 groups show. |
   | | Double tap `bing`, depth 1 | `bing` in the centre. `jia` is gone. |
-  | `SL-11` | Group by company. Double tap the line between the frames of `shop` and `guild`. Then set group by to none. | Both frames sit at the centre, `guild` on the left and `shop` on the right, with their members inside. The line between them is still drawn. With group by none, the two groups are two plain nodes side by side at the centre, and their members are on ring 1 with membership lines. |
-  | `PN-07` | Press the browser's back button | `jia` is the anchor again |
-  | | Group by family | Frames appear for `house-a` and `house-b`. Their members sit together, and their membership lines are gone. `shop`, `guild` and `temple` stay plain nodes with membership lines. |
+  | `PN-07` | Start: anchor `bing`, depth 1, group by none (the row before). Press the browser's back button once. | `jia` is the anchor again. Depth is all and group by is none, as they were when `bing` became the anchor: only a change of anchor makes a new history entry. 14 nodes show: 9 entities and 5 groups. |
+  | `SL-11` | Start: anchor `jia`, depth all, group by none. Find the plain group nodes `shop` and `guild`. One line joins them. Double tap that line. Then set depth to 1. | `guild` and `shop` sit at the centre as two plain nodes, side by side, `guild` on the left. Both have the anchor mark. The line between them is still drawn, with two parts: relationship and membership. At depth 1 the map has 6 nodes: the two groups, and `yi`, `geng`, `wu` and `ji` on ring 1. Each of the four has a membership line to its group. The `wu`–`ji` line is grey. |
+  | `SL-11`, `GR-32` | Start: the pair `shop`, `guild` is the anchor, depth 1, group by none. Set group by to company. | Two frames sit at the centre, side by side: `guild` on the left with `ji` and `wu` inside, `shop` on the right with `geng` and `yi` inside. The frame of `shop` is not inside the frame of `guild`, though `shop` is part of `guild`: the two ends of a pair are never nested. One line joins the two frames. The 4 membership lines are gone. No node is on ring 1. |
+  | `PN-07` | Start: the pair `shop`, `guild` is the anchor, depth 1, group by company. Press the browser's back button once. | `jia` is the anchor again, with depth all and group by none: the state in which the line was double tapped. 14 nodes show. |
+  | | Start: anchor `jia`, depth all, group by none. Set group by to family. | Frames appear for `house-a` and `house-b`. Their members sit together, and their membership lines are gone. `shop`, `guild` and `temple` stay plain nodes with membership lines. |
   | | Group by none again | The two frames become two plain group nodes, and the membership lines come back. No node is on the map without a line or a frame that explains it. |
   | `GR-23` | Set depth to all. Group by company. | The frame of `shop` is inside the frame of `guild`. `yi` and `geng` are in the inner frame, and `wu` and `ji` in the outer one. The line of `claim-group-group` joins the two frames. |
   | `GR-26` | Keep group by company. Double tap the frame of `guild`. Set depth to 2, then to 1. | The frame of `guild` is at the centre. Depth 2: the frame of `shop` is inside it, with `yi` and `geng`, and all four entities sit on one circle. Depth 1: the frame of `shop` is a small empty frame inside the frame of `guild`. The owner judges here whether a frame nested in the anchor frame reads well. Press back after this. |

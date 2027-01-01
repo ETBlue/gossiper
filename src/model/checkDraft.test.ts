@@ -603,6 +603,13 @@ describe('checkDraft', () => {
     expect(problems).toEqual([])
   })
 
+  it('[SM-07] flags a same-person claim whose "from" is a group', () => {
+    const problems = problemsAfter((d) => {
+      byId(d.claims, 'c-same').from = { type: 'group', id: 'guild' }
+    })
+    expect(short(problems)).toEqual([{ code: 'same-person-shape', recordId: 'c-same' }])
+  })
+
   it('[SM-07] flags a same-person claim that is not between two entities', () => {
     const problems = problemsAfter((d) => {
       byId(d.claims, 'c-same').to = { type: 'group', id: 'guild' }
