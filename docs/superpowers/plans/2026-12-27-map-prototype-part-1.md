@@ -998,7 +998,7 @@ export type VisibleNode =
 export type VisibleClaim = SnapshotClaim & {
   /** The claim has an end, and the viewer can see that end. */
   ended: boolean
-  /** knownBy is not empty and every knower in it is an entity. */
+  /** knownBy is not empty and every knower in it is an entity. Uses the visible entries only. */
   private: boolean
 }
 
@@ -1044,8 +1044,11 @@ Rules:
    event is visible when that event is in the result. An entry whose `since` is a period
    or a date follows rule 4. An entry whose `appliesTo` leaves out the viewer's version is
    dropped.
-8. **Private.** `private` is computed from the full `knownBy` list of the snapshot, before
-   rule 7 hides entries. An empty list gives `false`. It means "not recorded".
+8. **Private.** `private` is computed from the `knownBy` list after rule 7: only the
+   entries the viewer may see, in the viewer's version. A hidden entry must not change
+   it. If it did, a reader could tell that a group or everyone learns the claim later
+   (`KN-11`). An empty list gives `false`. It means "not recorded". A list whose entries
+   are all hidden is empty.
 9. **Belief.** The `truth` of a belief is replaced by `'unknown'` while its
    `truthLearnAt` does not pass rule 1.
 10. **Order links.** An order link is in the result when both of its events are in the
@@ -1316,7 +1319,7 @@ playhead. Then moving the playhead does not change a node's direction.
   |---|---|---|
   | `LY-06` | Anchor `jia`, depth `'all'`, `groupBy: 'none'` | `jia` at `(0, 0)`. Every other node's distance from the centre equals `rings.get(level)`, within 0.001. 8 positions: `geng` has no level, so it has no position. |
   | `LY-06` | The same | No two nodes are closer than `MIN_NODE_GAP - 0.001` |
-  | `LY-07` | The same, called twice | Deep equal |
+  | `LY-07` | The same, called twice | Deep equal. This task adds its own `[LY-07]` test for `computeLayout`. The script already shows `LY-07` as `tested`, from the `selectVisible` test of PR C, so it cannot tell that this test is missing. |
   | `LY-08` | Hand-made: anchor `a`. Families `fam-1` (members `b1`, `b2`) and `fam-2` (members `c1`, `c2`). All four are at level 1. `groupBy: 'family'`. | Sort the 4 nodes of ring 1 by angle. The two nodes of `fam-1` are next to each other, and so are the two of `fam-2`. The angle range of `fam-1` and the angle range of `fam-2` do not overlap. |
   | `LY-08` | Test universe, `groupBy: 'family'` | Frame `house-a` holds `jia` and `yi`. Frame `house-b` holds `ding` and `wu`. |
   | `LY-08` | `groupBy: 'family'` | A node keeps the same angle (within 0.001) whether depth is 2 or 3, when no frame's weight changes between the two. Build a small hand-made case for this. |
@@ -1561,7 +1564,7 @@ task use any clear placeholder colours, as named constants at the top of `style.
   | `LY-23` | Limit `'all'`, anchor `jia`, depth 1. `selected` is `entity:bing` (past the depth). | Deep equal to the result with no `selected` |
   | `LY-23` | Limit `'all'`, anchor `jia`, depth `'all'`. `selected` is `entity:yi` (drawn). Then `groupBy: 'family'` and `selected` is `group:house-b`. | First: the node of `yi` has the class `selected`, and no other element has it. Then: the frame of `house-b` has it, and no other element has it. |
   | `GR-08` | `groupBy: 'company'` | `frame` nodes exist for `shop` and `guild`. `claim-group-group` gives an edge between the two frame nodes. |
-  | `LY-07` | Called twice | Deep equal |
+  | `LY-07` | Called twice | Deep equal. This task adds its own `[LY-07]` test for `buildElements`. The script already shows `LY-07` as `tested`, from the `selectVisible` test of PR C, so it cannot tell that this test is missing. |
 
 - [ ] **Step 2.** Run, see it fail. **Step 3.** Write the code. **Step 4.** Run, see it pass.
 - [ ] **Step 5.** Commit: `feat(graph): build Cytoscape elements from the view`.
