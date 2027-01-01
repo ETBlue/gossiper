@@ -218,9 +218,9 @@ describe('selectVisible: spoilers', () => {
     expect(ids(at(0).claims)).not.toContain('claim-late')
   })
 
-  it('[SP-01] counts 20, 24, 25, 28 and 28 visible claims as the limit grows', () => {
+  it('[SP-01] counts 20, 25, 26, 29 and 29 visible claims as the limit grows', () => {
     const limits: Viewer['limit'][] = [0, 1, 2, 3, 'all']
-    expect(limits.map((limit) => at(limit).claims.length)).toEqual([20, 24, 25, 28, 28])
+    expect(limits.map((limit) => at(limit).claims.length)).toEqual([20, 25, 26, 29, 29])
   })
 
   it('[SP-02] hides `fact-bing` at limit 0 and shows it at limit 1', () => {
@@ -316,6 +316,14 @@ describe('selectVisible: spoilers', () => {
     expect(late.membership.get('child')).toEqual(['parent'])
     // A group node holds no parent. The claim is the only link.
     expect(node(late, group('child'))).not.toHaveProperty('parentId')
+  })
+
+  it('[GR-18] shows that `shop` is part of `guild` only from limit 1', () => {
+    // `member-shop-guild` is learned at `p1v2`. Both groups are visible from `p1v1`.
+    expect(ids(at(0).claims)).not.toContain('member-shop-guild')
+    expect(at(0).membership.has('shop')).toBe(false)
+    expect(at(1).membership.get('shop')).toEqual(['guild'])
+    expect(byId(at(1).claims, 'member-shop-guild').direction).toBe('one-way')
   })
 
   it('[GR-19] moves a child group to its new parent only when the reader learns the change', () => {
@@ -662,7 +670,7 @@ describe('selectVisible: versions', () => {
     for (const id of ['claim-novel-only', 'claim-late', 'same-xin-mask', 'rel-mask-ji']) {
       expect(claimIds).not.toContain(id)
     }
-    expect(visible.claims).toHaveLength(24)
+    expect(visible.claims).toHaveLength(25)
   })
 
   it('[VR-07] shows `ev-swap-2` before `ev-swap-1` in `comic`', () => {

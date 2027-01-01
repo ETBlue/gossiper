@@ -75,7 +75,7 @@ about A alone and has no B.
 
 | Field | Meaning |
 |---|---|
-| From, toward | Entity to entity, entity to group, group to group, or one entity alone for a `fact`. |
+| From, toward | Entity to entity, entity to group, group to group, or one node alone for a `fact`: an entity or a group. A group can be the "from" or the "toward" of every kind of claim, like an entity. Only two rules limit this, and both come from the story model: a membership goes to a group, and a `same-person` claim joins two entities, because it is about the faces of one person. |
 | Direction | One-way or mutual. The kind decides it. Only `relationship` and `other` store this field. Address, thought, debt and belief are always one-way. `same-person` is always mutual. A membership goes from the member to the group. The member is an entity, or a child group that is part of a parent group. A fact has none. A feeling that both sides have is two claims, one each way. The map then marks the pair "two ways, different". |
 | Kind | From an open list (below). A new kind is a new row, not a code change. |
 | Sub-type | For relationships: family, romance, employment, loyalty, rivalry and so on. Sets line colour. |
@@ -98,7 +98,7 @@ Starting kinds:
 | Relationship | Either | Parent and child, master and apprentice, guardian, employer |
 | Form of address | One-way | What A calls B, and from when |
 | Thought or feeling | One-way | What A thinks of B, with tone |
-| Fact (`fact`) | None. One entity alone. | A fact about A, for example a character's true origin. Shown in the node panel and the profile, not as a line. |
+| Fact (`fact`) | None. One node alone. | A fact about A, for example a character's true origin, or the founding rule of a group. A is an entity or a group. Shown in the node panel or the group panel, and in the profile, not as a line. |
 | Same person (`same-person`) | Mutual | A and B are the same person. See 3.6. |
 | Debt or favour | One-way | A owes B |
 | Membership | Member to group | A belongs to this group, from when until when. A is an entity or a child group. |
@@ -530,10 +530,9 @@ Certainty and "known by" already exist. The model does not need a redesign.
   | Every other membership | It is a line, as in the individual view, with an arrow from the member to the group. The line goes to the plain node of the group, or to its frame. |
   | A child group whose parent is a frame | It is inside the frame of its parent. When the child is a frame too, it is a nested frame. When it is of another kind, it is a plain node inside the frame. |
   | A node in two groups of the chosen kind | One frame holds it (see 4.3). Its membership of the other group is a line to that frame. |
-  | A group of the chosen kind that holds no node on the map | It is a plain node. A frame needs something inside it. The anchor group is the exception (next row). |
+  | A group of the chosen kind that holds no node on the map | It is an empty frame: a frame of a fixed small size, with its name, on the ring of its level. It has no text inside. This happens when its members are past the depth, or when only another claim joins it to the map. |
   | The anchor is a group | It always gets a frame, also when its kind is not the chosen kind, and also when it has no current member the viewer may see (see 4.3). Its members sit inside the frame at the centre. |
-  | A child group of the anchor group that is a plain node | It sits inside the anchor frame, like any other member. This holds for a child of another kind, and for a child of the chosen kind that holds no node on the map. |
-  | A child group of the anchor group that is a frame itself | It is drawn as its own frame, outside the anchor frame, with a membership line between the two frames. No frame is nested inside the anchor frame. The anchor frame is a small circle at the centre. A nested frame would have to reach out to the rings, and the anchor frame would then cover most of the map. |
+  | A child group of the anchor group | It sits inside the anchor frame, like any other member. A child of the chosen kind is a nested frame there, with its own members inside it. A child of another kind is a plain node there. This is the first try. The owner looks at the result on screen and may change it. |
   | A group past the depth | It is not on the map, so it is not a frame. A node on the outermost ring can so have no frame, though it is in a group of the chosen kind. |
 
   In the individual view an anchor group is a plain node at the centre.
@@ -548,11 +547,13 @@ Certainty and "known by" already exist. The model does not need a redesign.
 | Rule | Detail |
 |---|---|
 | The anchor is at the centre | It never moves over time. |
-| Distance shows level | Level 1 on the first ring, level 2 on the second, and so on. A group that is a plain node sits on the ring of its level, like an entity. One exception, in the framed view: the members of an anchor group are level 1, and they sit inside the anchor frame at the centre. So ring 1 can be empty there: it holds only the level 1 nodes that are not members. Level 2 nodes still sit on ring 2. |
+| Distance shows level | Level 1 on the first ring, level 2 on the second, and so on. A group that is a plain node sits on the ring of its level, like an entity. One exception, in the framed view: every node inside an anchor frame sits at the centre, whatever its level. That is: the members of the anchor group (level 1), and the nodes inside a frame that is nested in the anchor frame (level 2 or more). So ring 1 can be empty there: it holds only the level 1 nodes that are not members. Every node outside the anchor frame still sits on the ring of its level. |
+| The size of an anchor frame | The anchor frame grows with what it holds. Count its slots: every node inside it, directly or through nested frames, and every empty frame inside it. The slots sit on one circle at the centre. The radius depends only on the number of slots, so the same input gives the same size. The nodes of one nested frame are next to each other on the circle. Ring 1 starts one ring gap outside this circle. |
+| The size of an empty frame | Fixed. A small box for a group that holds no node on the map. A larger box for an anchor group with no current member, because it holds a text (see below). |
 | Direction shows group | In the framed view each frame has a sector. Its members stay together. A nested frame keeps its members together inside the sector of its parent. In the individual view there are no sectors. |
 | Direction does not follow the playhead | Sectors are computed from everything inside the reader's limit, not from one moment. So moving the playhead does not change a node's direction. |
 | What can change a direction | A change of one of these: anchor, depth, "group by", version, the reader's limit. |
-| A node in two groups of the chosen kind | One frame holds it. Until step 3 (a temporary rule, because there is no playhead yet): the group whose membership the reader learned first (the lower "reader learns at"; on a tie the lower group id). From step 3: the group it joined first in in-world order. Its membership of the other group is a line to that frame. The same rule picks the parent frame of a child group with two parents. A member of an anchor group is held by the anchor frame. One exception: a child group that is a frame itself sits outside the anchor frame (4.2). |
+| A node in two groups of the chosen kind | One frame holds it. Until step 3 (a temporary rule, because there is no playhead yet): the group whose membership the reader learned first (the lower "reader learns at"; on a tie the lower group id). From step 3: the group it joined first in in-world order. Its membership of the other group is a line to that frame. The same rule picks the parent frame of a child group with two parents. A member of an anchor group is always held by the anchor frame. |
 | The current name of an entity or a group | Until step 3 (a temporary rule, because there is no playhead yet): among the main names the viewer may see, the ones that have not ended come first, and then the name with the highest "reader learns at" is used. From step 3: the main name that is valid at the in-world playhead (see 3.3). |
 | Distance can change over time | A node moves inward or outward when its level changes. |
 | A tie ends | An ended tie does not count for the level. So the node moves outward, to the level that its other ties give. A membership is a tie like any other claim. |
@@ -567,7 +568,7 @@ A group as the anchor:
 | View | What is at the centre |
 |---|---|
 | Individual view | The plain node of the group. Its members are level 1 and sit on ring 1, each with a membership line. |
-| Framed view | The frame of the group, whatever "group by" says. Its members are level 1 and sit inside the frame. A level 1 node that is not a member sits on ring 1, outside the frame. |
+| Framed view | The frame of the group, whatever "group by" says. Its members are level 1 and sit inside the frame. A child group of the chosen kind is a nested frame inside it, with its own members. A level 1 node that is not a member sits on ring 1, outside the frame. |
 
 A relation as the anchor. Any line on the map can be made the anchor. A line joins two
 entities, two groups, or an entity and a group. A membership line can be the anchor too.
@@ -643,7 +644,7 @@ The spoiler filter uses "reader learns at" in both modes.
 - "At this moment" lists current items first. Ended items are folded below them. An item
   counts as ended only when the viewer can see its end (see 3.4).
 - A claim or an event whose time basis is `estimated` shows the label "estimated".
-- The node panel has a block for claims of kind `fact`. A fact is not a line, so this
+- The node panel and the group panel each have a block for claims of kind `fact`. A fact is not a line, so this
   block and the profile page are where it is shown.
 - A panel shows the "known by" list of a claim. A claim with an empty "known by" shows
   the assumed knowers with the label "assumed" (see 3.6). This list is built in step 3.
@@ -666,8 +667,8 @@ The spoiler filter uses "reader learns at" in both modes.
   An event can be in both lists.
 - When the line panel is opened from
   a line of one kind in multiple mode, that kind is highlighted and scrolled into view.
-- The group panel lists current members, the groups it is part of, the group's claims
-  and its events. A member is an entity or a child group. "Part of" lists the parent
+- The group panel lists current members, the groups it is part of, the facts about the
+  group, the group's claims and its events. A member is an entity or a child group. "Part of" lists the parent
   groups: the groups that this group is a current member of. Its events
   are the visible events that name the group as a participant. Events of its members are
   not listed there. A group-level event is not listed in the panels of the members. Members who

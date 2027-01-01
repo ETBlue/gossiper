@@ -313,7 +313,7 @@ export const draft: DraftUniverseInput = {
       certainty: 'implied',
     },
 
-    // Other claims.
+    // Other claims. A group can have every kind of claim that an entity can.
     {
       id: 'fact-bing',
       kind: 'fact',
@@ -346,5 +346,16 @@ export const draft: DraftUniverseInput = {
     member('wu', 'guild', 'p1v1'),
     member('ji', 'guild', 'p1v1'),
     member('geng', 'shop', 'p1v2'),
+    // A group inside a group: `shop` is part of `guild`. Both are companies.
+    // The reader learns it at `p1v2`, later than the two groups.
+    {
+      id: 'member-shop-guild',
+      kind: 'membership',
+      from: group('shop'),
+      to: group('guild'),
+      label: zh('加盟'),
+      learnAt: { novel: 'p1v2' },
+      ...proof,
+    },
   ],
 }

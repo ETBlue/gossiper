@@ -610,11 +610,11 @@ describe('checkDraft', () => {
     expect(short(problems)).toEqual([{ code: 'same-person-shape', recordId: 'c-same' }])
   })
 
-  it('[DC-06] flags a fact whose "from" is a group', () => {
+  it('[DC-06] accepts a fact about a group', () => {
     const problems = problemsAfter((d) => {
       byId(d.claims, 'c-fact').from = { type: 'group', id: 'guild' }
     })
-    expect(short(problems)).toEqual([{ code: 'fact-shape', recordId: 'c-fact' }])
+    expect(problems).toEqual([])
   })
 
   it('[DC-10] flags a claim from a node to itself', () => {

@@ -149,7 +149,7 @@ export const RelationshipType = z.enum([
 export const Claim = z.object({
   id: Id,
   from: NodeRef,
-  /** Missing only for kind "fact", which is about "from" alone. */
+  /** Missing only for kind "fact", which is about "from" alone: an entity or a group. */
   to: NodeRef.optional(),
   /**
    * Only for the kinds "relationship" and "other". The kind decides every other case:

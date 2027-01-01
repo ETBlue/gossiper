@@ -427,13 +427,7 @@ function checkClaimShapes(draft: DraftUniverse): DraftProblem[] {
         message: `the same-person claim "${id}" must be between two entities`,
       })
     }
-    if (kind === 'fact' && from.type !== 'entity') {
-      problems.push({
-        code: 'fact-shape',
-        recordId: id,
-        message: `the "from" of the fact "${id}" must be an entity`,
-      })
-    }
+    // A fact has no shape rule: it can be about an entity or about a group.
     if (to && from.type === to.type && from.id === to.id) {
       problems.push({
         code: 'self-claim',

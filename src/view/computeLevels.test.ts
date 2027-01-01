@@ -317,3 +317,17 @@ describe('computeLevels: output', () => {
     }
   })
 })
+
+describe('computeLevels: a group inside a group', () => {
+  it('[GR-20] keeps `shop` one step from `guild` when the membership is the only claim between them', () => {
+    const visible = at('all')
+    // `claim-group-group` also joins the two. Without it, `member-shop-guild` still does.
+    const without: Visible = {
+      ...visible,
+      claims: visible.claims.filter((c) => c.id !== 'claim-group-group'),
+    }
+    const levels = computeLevels(without, node(group('guild')), 2)
+    expect(only(levels, 'group')).toEqual({ guild: 0, shop: 1, 'house-b': 2 })
+    expect(only(levels, 'entity')).toEqual({ ji: 1, wu: 1, yi: 2, geng: 2, jia: 2, mask: 2, ding: 2 })
+  })
+})
