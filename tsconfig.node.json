@@ -8,8 +8,9 @@
     "strict": true,
     "noUncheckedIndexedAccess": true,
 
-    /* Bundler mode */
-    "module": "nodenext",
+    /* Bundler mode. Scripts run with tsx and import files from `src` and `data`. */
+    "module": "esnext",
+    "moduleResolution": "bundler",
     "allowImportingTsExtensions": true,
     "verbatimModuleSyntax": true,
     "moduleDetection": "force",

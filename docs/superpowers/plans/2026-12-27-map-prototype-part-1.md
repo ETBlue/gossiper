@@ -570,6 +570,8 @@ export function checkDraft(draft: DraftUniverse): DraftProblem[]
   | `DC-08` | `unknown-step` | A value of `learnAt`, of `truthLearnAt`, or of a time bound's `learnAt` is not a step id of that version. Or a `stepTable` value, or a `stepId` of a source reference, is not a step id of the reference version. |
   | `VR-10` | `no-reference-learn-at` | A `learnAt` has no value for the reference version, and the record applies to the reference version (its `appliesTo` is empty or holds the reference version) |
   | `VR-17` | `no-learn-at` | A record does not apply to the reference version, and its `learnAt` has no value for a version that it applies to. The problem is given once per missing version. |
+  | `VR-19` | `unknown-step` | A `stepTable` key is not a step id of the version that holds the table. Added during PR B. |
+  | `VR-20` | `learn-at-not-applied` | A `learnAt`, a `truthLearnAt` or a time bound's `learnAt` has a value for a version that is not in the record's non-empty `appliesTo`. Added during PR B. |
   | `VR-11` | `step-table-gap` | A step of a version that is not the reference has no `stepTable` entry. Every such step is flagged, one problem per step. It does not matter whether a record needs it. |
   | `DC-09` | `no-main-name` | An entity or a group has no name of kind `main`. This also covers an entity or a group with no name at all. `buildSnapshot` needs at least one name to compute `learnAt`. |
   | `GR-07` | `membership-shape` | A claim of kind `membership` is not entity -> group |
@@ -577,6 +579,9 @@ export function checkDraft(draft: DraftUniverse): DraftProblem[]
   | `DC-06` | `fact-shape` | The `from` of a claim of kind `fact` is not an entity |
   | `DC-10` | `self-claim` | A claim's `from` and `to` are the same node |
   | `DC-11` | `group-cycle` | `parentId` of groups or periods forms a loop |
+  | `DC-18` | `known-by-not-applied` | A `knownBy` entry's own `appliesTo` names a version that is not in its record's non-empty `appliesTo`. Added during PR B. |
+  | `DC-19` | `learned-before-its-node` | A claim or an event is learned, in a version it is in, before an entity or a group that it names (`from`, `to`, a participant), or the node is not in that version. A node is learned where its first name is learned. The same position is fine. One problem per record, node and version. It runs only when no other check finds a problem. Added during PR B. |
+  | `DC-20` | `self-order-link` | An order link has the same event as `a` and as `b`. Added during PR B. |
 
   Three more tests:
 
@@ -910,6 +915,12 @@ Rules:
    - `no-test`: a case has status `tested` and no test carries its ID.
    - `unknown-id`: a test carries an ID that is not in the file.
    - `duplicate-id`: two rows of the file have the same ID.
+   - `bad-row`: a row whose first cell is a case ID has fewer than 5 cells. Added during PR B.
+   - `bad-id`: a test title starts with an ID that looks like a case ID but is not one,
+     for example `[SP-001]`. Added during PR B.
+
+   A title does not count when it is the first argument of `it.skip(`, `test.skip(`,
+   `it.todo(` or `test.todo(`, or when its line starts with `//`. Added during PR B.
 6. A case with any other status needs no test.
 7. The script prints one line per problem, then a summary line:
    `<n> cases, <n> tested, <n> problems`. It exits 1 when there is a problem.

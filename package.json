@@ -15,7 +15,8 @@
     "test": "vitest run",
     "typecheck": "tsc -b --noEmit",
     "lint": "oxlint --deny-warnings",
-    "check": "pnpm lint && pnpm typecheck && pnpm test"
+    "check:cases": "tsx scripts/check-edge-cases.ts",
+    "check": "pnpm lint && pnpm typecheck && pnpm test && pnpm check:cases"
   },
   "dependencies": {
     "cytoscape": "^3.35.1",

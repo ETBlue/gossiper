@@ -13,7 +13,8 @@ Plan: `docs/superpowers/plans/2026-12-27-map-prototype-part-1.md`.
 | Command | What it does |
 |---|---|
 | `pnpm dev` | Builds the snapshots, then starts the app on this machine. |
-| `pnpm check` | Runs lint, the type check and the tests. Run it before every commit. |
+| `pnpm check` | Runs lint, the type check, the tests and `pnpm check:cases`. Run it before every commit. |
+| `pnpm check:cases` | Checks `docs/edge-cases.md` against the test titles. With `--write` it first sets the status `tested`. |
 | `pnpm build:snapshots` | Turns the data in `data/` into files in `public/snapshots/`. |
 
 ## File structure
@@ -40,6 +41,7 @@ src/
     snapshot.ts                    Zod schemas and types for the published snapshot
     buildSnapshot.ts               draft -> snapshot (pure)
     checkDraft.ts                  cross-record checks (pure)
+    positions.ts                   step -> position in each version (pure)
   view/
     viewer.ts                      the Viewer type
     selectVisible.ts               snapshot + viewer -> visible records (pure)

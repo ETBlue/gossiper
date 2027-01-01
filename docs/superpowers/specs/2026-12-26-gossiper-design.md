@@ -757,6 +757,10 @@ Rules for agents:
   by" entries. They have no "reader learns at" (see 3.7). It does not apply to entities
   and groups either. Their values are computed from their names.
 - An entity or a group with no main name is rejected.
+- A claim or an event that the reader learns before an entity or a group that it names,
+  or in a version that the entity or the group is not in, is rejected
+  (`learned-before-its-node`). The fix is an earlier name, such as "the masked man", or a
+  later position for the record.
 - A direction on a claim kind that does not store one is rejected (3.2).
 
 ### 6.2 Sources
