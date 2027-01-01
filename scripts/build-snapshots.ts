@@ -8,6 +8,7 @@
 // 4. parses the snapshot with the `Snapshot` schema,
 // 5. writes `public/snapshots/<id>.json`.
 // When a step finds a problem, it prints one line per problem and exits with code 1.
+// Two folders that give the same universe id are a problem too.
 // It writes no file at all when any universe has a problem.
 
 import fs from 'node:fs'
@@ -60,6 +61,21 @@ export function buildUniverse(
   return { ok: true, snapshot: snapshot.data }
 }
 
+/**
+ * One line per universe id that more than one data folder gives.
+ * Two such folders would write the same snapshot file.
+ */
+export function sameIdProblems(built: { folder: string; id: string }[]): string[] {
+  const foldersOf = new Map<string, string[]>()
+  for (const { folder, id } of built) foldersOf.set(id, [...(foldersOf.get(id) ?? []), folder])
+  return [...foldersOf]
+    .filter(([, folders]) => folders.length > 1)
+    .map(
+      ([id, folders]) =>
+        `[same-universe-id] the folders ${folders.join(', ')} all give the universe id "${id}"`,
+    )
+}
+
 async function main(): Promise<void> {
   const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
   const dataDir = path.join(root, 'data')
@@ -71,7 +87,7 @@ async function main(): Promise<void> {
     .sort()
 
   const now = new Date()
-  const built: Snapshot[] = []
+  const built: { folder: string; snapshot: Snapshot }[] = []
   let failed = false
   for (const folder of folders) {
     const file = path.join(dataDir, folder, 'index.ts')
@@ -81,20 +97,22 @@ async function main(): Promise<void> {
       : {}
     const result = buildUniverse(module.draft, now)
     if (result.ok) {
-      built.push(result.snapshot)
+      built.push({ folder, snapshot: result.snapshot })
     } else {
       failed = true
       console.error(`${folder}: ${result.problems.length} problem(s)`)
       for (const line of result.problems) console.error(`  ${line}`)
     }
   }
-  if (failed) {
+  const sameIds = sameIdProblems(built.map(({ folder, snapshot }) => ({ folder, id: snapshot.id })))
+  for (const line of sameIds) console.error(line)
+  if (failed || sameIds.length > 0) {
     process.exitCode = 1
     return
   }
 
   fs.mkdirSync(outDir, { recursive: true })
-  for (const snapshot of built) {
+  for (const { snapshot } of built) {
     fs.writeFileSync(path.join(outDir, `${snapshot.id}.json`), `${JSON.stringify(snapshot)}\n`)
     console.log(
       `${snapshot.id}: ${snapshot.entities.length} entities, ${snapshot.claims.length} claims, ${snapshot.events.length} events`,

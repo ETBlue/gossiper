@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { draft } from '../data/test-universe/index'
 import { buildSnapshot } from '../src/model/buildSnapshot'
-import { buildUniverse } from './build-snapshots'
+import { buildUniverse, sameIdProblems } from './build-snapshots'
 
 const now = new Date('2027-01-01T00:00:00.000Z')
 
@@ -44,5 +44,27 @@ describe('buildUniverse', () => {
   it('gives a problem when there is no draft', () => {
     const result = buildUniverse(undefined, now)
     expect(result.ok).toBe(false)
+  })
+})
+
+describe('sameIdProblems', () => {
+  it('gives no problem when every folder has its own universe id', () => {
+    expect(
+      sameIdProblems([
+        { folder: 'a', id: 'one' },
+        { folder: 'b', id: 'two' },
+      ]),
+    ).toEqual([])
+  })
+
+  it('gives one line per universe id that more than one folder uses', () => {
+    expect(
+      sameIdProblems([
+        { folder: 'a', id: 'one' },
+        { folder: 'b', id: 'two' },
+        { folder: 'c', id: 'one' },
+        { folder: 'd', id: 'one' },
+      ]),
+    ).toEqual(['[same-universe-id] the folders a, c, d all give the universe id "one"'])
   })
 })
