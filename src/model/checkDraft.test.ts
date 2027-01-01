@@ -673,6 +673,30 @@ describe('checkDraft', () => {
     expect(problems).toEqual([])
   })
 
+  it('[DC-18] flags a knownBy entry whose appliesTo names a version that its record is not in', () => {
+    const problems = problemsAfter((d) => {
+      const claim = byId(d.claims, 'c-rel')
+      claim.appliesTo = ['ln']
+      claim.knownBy = [{ knower: { type: 'common' }, appliesTo: ['ln', 'manga'] }]
+    })
+    expect(short(problems)).toEqual([{ code: 'known-by-not-applied', recordId: 'c-rel' }])
+    expect(problems[0]?.message).toContain('"manga"')
+  })
+
+  it('[DC-18] accepts a knownBy entry with its own appliesTo when the record is in all versions', () => {
+    const problems = problemsAfter((d) => {
+      byId(d.claims, 'c-rel').knownBy = [{ knower: { type: 'common' }, appliesTo: ['manga'] }]
+    })
+    expect(problems).toEqual([])
+  })
+
+  it('[DC-20] flags an order link between an event and itself', () => {
+    const problems = problemsAfter((d) => {
+      byId(d.orderLinks, 'ol-1').b = 'ev-1'
+    })
+    expect(short(problems)).toEqual([{ code: 'self-order-link', recordId: 'ol-1' }])
+  })
+
   it('[VR-09] accepts a default version that is not the reference version', () => {
     const problems = problemsAfter((d) => {
       byId(d.versions, 'ln').isDefault = false

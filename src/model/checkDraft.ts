@@ -311,6 +311,39 @@ function checkLearnAtApplies(draft: DraftUniverse, index: Index): DraftProblem[]
   return problems
 }
 
+/**
+ * Flags a knownBy entry whose own appliesTo names a version that its record is not in.
+ * Such an entry would never apply in that version.
+ */
+function checkKnownByApplies(index: Index): DraftProblem[] {
+  const problems: DraftProblem[] = []
+  for (const record of index.placed) {
+    record.knownBy.forEach((entry, i) => {
+      for (const versionId of entry.appliesTo) {
+        // A version that does not exist is an "unknown-ref" problem.
+        if (index.versions.has(versionId) && !appliesToVersion(record, versionId)) {
+          problems.push({
+            code: 'known-by-not-applied',
+            recordId: record.id,
+            message: `knownBy[${i}].appliesTo of "${record.id}" names version "${versionId}", but the appliesTo of "${record.id}" does not name "${versionId}"`,
+          })
+        }
+      }
+    })
+  }
+  return problems
+}
+
+function checkOrderLinks(draft: DraftUniverse): DraftProblem[] {
+  return draft.orderLinks
+    .filter((link) => link.a === link.b)
+    .map((link) => ({
+      code: 'self-order-link',
+      recordId: link.id,
+      message: `the order link "${link.id}" has the same event, "${link.a}", as "a" and as "b"`,
+    }))
+}
+
 function checkLearnAt(index: Index): DraftProblem[] {
   const reference = index.reference
   if (!reference) return []
@@ -451,9 +484,11 @@ export function checkDraft(draft: DraftUniverse): DraftProblem[] {
     ...checkSteps(draft, index),
     ...checkLearnAt(index),
     ...checkLearnAtApplies(draft, index),
+    ...checkKnownByApplies(index),
     ...checkStepTables(draft, index),
     ...checkMainNames(draft),
     ...checkClaimShapes(draft),
+    ...checkOrderLinks(draft),
     ...checkParentLoops('group', draft.groups),
     ...checkParentLoops('period', draft.periods),
   ]

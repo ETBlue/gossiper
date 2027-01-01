@@ -579,6 +579,8 @@ export function checkDraft(draft: DraftUniverse): DraftProblem[]
   | `DC-06` | `fact-shape` | The `from` of a claim of kind `fact` is not an entity |
   | `DC-10` | `self-claim` | A claim's `from` and `to` are the same node |
   | `DC-11` | `group-cycle` | `parentId` of groups or periods forms a loop |
+  | `DC-18` | `known-by-not-applied` | A `knownBy` entry's own `appliesTo` names a version that is not in its record's non-empty `appliesTo`. Added during PR B. |
+  | `DC-20` | `self-order-link` | An order link has the same event as `a` and as `b`. Added during PR B. |
 
   Three more tests:
 

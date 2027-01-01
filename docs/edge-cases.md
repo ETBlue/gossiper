@@ -293,6 +293,8 @@ of its own.
 | `DC-15` | A snapshot file that cannot be used | The file is missing (404). The file has the wrong shape. | Errors `Snapshot "x" was not found` and `Snapshot "x" has the wrong shape`. | planned: PR E | hand-made |
 | `DC-17` | An event participant can be a group | An event whose participants are two groups. An event that names a group that does not exist. | The first is valid, and the snapshot keeps the two group participants and adds no member. The second gives the problem `unknown-ref`. | tested | hand-made |
 | `DC-16` | The claim kind decides the direction | An address with a `direction` field. A relationship with no `direction`. A thought, a `same-person` claim and a fact with no `direction`. | The first two do not parse. The others parse. In the snapshot they are one-way, mutual and none. A feeling on both sides is two claims, and the pair is marked "two ways, different" (`LN-09`). | tested | hand-made |
+| `DC-18` | A "known by" entry for a version that its record is not in | A claim with `appliesTo: ['ln']`. One of its `knownBy` entries has `appliesTo: ['ln', 'manga']`. A second claim with an empty `appliesTo` and the same entry. | The first gives the problem `known-by-not-applied` for `manga`. The second is valid. | tested | hand-made |
+| `DC-20` | An order link between an event and itself | An order link whose `a` and `b` are the same event. | Problem `self-order-link`. | tested | hand-made |
 
 ## Collection and admin (AD)
 
