@@ -676,6 +676,40 @@ describe('checkDraft', () => {
     expect(problems).toEqual([])
   })
 
+  it('[DC-11] does not count claims between two groups that are not memberships', () => {
+    const rival = (id: string, from: string, to: string): Input['claims'][number] => ({
+      id,
+      from: { type: 'group', id: from },
+      to: { type: 'group', id: to },
+      kind: 'relationship',
+      relationshipType: 'rivalry',
+      direction: 'one-way',
+      label: text('競爭'),
+      learnAt: { ln: 'p1v1' },
+      ...proof,
+    })
+    const problems = problemsAfter((d) => {
+      d.claims.push(rival('r-guild-house', 'guild', 'house'))
+      d.claims.push(rival('r-house-guild', 'house', 'guild'))
+    })
+    expect(problems).toEqual([])
+  })
+
+  it('[DC-11] does not flag a parent group that is outside the loop', () => {
+    const problems = problemsAfter((d) => {
+      d.groups.push({ id: 'temple', kind: 'temple' })
+      d.names.push(name('name-temple', { type: 'group', id: 'temple' }))
+      d.claims.push(groupMember('m-guild-house', 'guild', 'house'))
+      d.claims.push(groupMember('m-house-guild', 'house', 'guild'))
+      // `guild` is also part of `temple`. `temple` is part of nothing.
+      d.claims.push(groupMember('m-guild-temple', 'guild', 'temple'))
+    })
+    expect(short(problems)).toEqual([
+      { code: 'group-cycle', recordId: 'guild' },
+      { code: 'group-cycle', recordId: 'house' },
+    ])
+  })
+
   it('[DC-11] flags a loop of period parents', () => {
     const problems = problemsAfter((d) => {
       byId(d.periods, 'era').parentId = 'sub-era'

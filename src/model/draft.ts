@@ -128,6 +128,13 @@ export const GroupKind = z.enum([
 export const Group = z.object({
   id: Id,
   kind: GroupKind,
+  /** Refused on purpose. Without this, an old draft would lose its parent link with no error. */
+  parentId: z
+    .never({
+      error:
+        'a group has no "parentId". Write a membership claim from the child group to the parent group.',
+    })
+    .optional(),
 })
 
 export const ClaimKind = z.enum([

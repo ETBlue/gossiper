@@ -240,9 +240,11 @@ describe('draft schema', () => {
     expect(group).toEqual({ id: 'guild', kind: 'company' })
   })
 
-  it('[GR-18] has no parent field on a group', () => {
-    // A child group is joined to its parent by a membership claim.
-    const group = Group.parse({ id: 'guild', kind: 'company', parentId: 'house' })
-    expect(group).toEqual({ id: 'guild', kind: 'company' })
+  it('[GR-18] refuses a `parentId` on a group, with a message that names the fix', () => {
+    const result = Group.safeParse({ id: 'guild', kind: 'company', parentId: 'house' })
+    expect(result.success).toBe(false)
+    expect(result.error?.issues[0]?.path).toEqual(['parentId'])
+    expect(result.error?.issues[0]?.message).toContain('membership claim')
+    expect(Group.parse({ id: 'guild', kind: 'company' })).toEqual({ id: 'guild', kind: 'company' })
   })
 })

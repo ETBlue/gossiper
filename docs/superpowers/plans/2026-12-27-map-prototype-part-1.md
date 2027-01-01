@@ -451,10 +451,12 @@ Model rules that come from the design. Every task in this PR follows them.
    * A group is a node, like an entity. It has no name field. Its names are Name records.
    * Changed by PR #7: it has no `parentId`. A child group is joined to its parent group
    * by a claim of kind "membership", from the child to the parent.
+   * A draft that still writes `parentId` does not parse, and the message names the fix.
    */
   export const Group = z.object({
     id: Id,
     kind: GroupKind,
+    parentId: z.never({ error: 'a group has no "parentId". Write a membership claim ...' }).optional(),
   })
 
   export const ClaimKind = z.enum([
@@ -1323,7 +1325,7 @@ Rules (design 4.2 and 4.3):
    | Candidates | The anchor groups, and every group on the map whose kind is `groupBy`. |
    | Holder | Every node on the map has at most one holder: the frame that it is inside. The next rows give it. |
    | A level 0 node | An anchor group has no holder. The two ends of a pair that has at least one group have no holder. So the two ends sit side by side, also when one is a member of the other. A single anchor entity, and each entity of a pair of two entities, follows the normal rule. |
-   | A member of an anchor group | Its holder is that anchor group. When it is a member of both anchor groups of a pair, the holder is the first of the two by node key. One exception: a member that is a candidate itself is not held by an anchor group. It follows the normal rule, with the anchor groups left out. So no frame is nested inside an anchor frame (`GR-26`). |
+   | A member of an anchor group | Its holder is that anchor group. When it is a member of both anchor groups of a pair, the holder is the first of the two by node key. One exception: a member that is a candidate itself and holds at least one node is a frame, and an anchor group does not hold it. It follows the normal rule, with the anchor groups left out. So no frame is nested inside an anchor frame (`GR-26`). To decide this, first give every candidate member of an anchor group its holder by the normal rule with the anchor groups left out, and decide all other holders. Then look at each such candidate: when it holds no node, it is a plain node and its holder becomes the anchor group, like any other member (`GR-33`). |
    | The normal rule | The first group in the node's `visible.membership` list that is a candidate. That list is already in the right order: until step 3, the membership the reader learned first (the lower `learnAt`; on a tie the lower group id). Step 3 changes the order to in-world joining order. With no candidate in the list, the node has no holder. |
    | No loops | Memberships that the viewer sees as current can form a loop of groups (`GR-27`). So decide the holders of the groups in group id order. A group never takes a holder that is inside it at that moment, directly or through other frames. When its first candidate is inside it, take the next candidate in its list. With none left, the group has no holder. |
    | Frames | An anchor group is always a frame, also when it holds nothing. Every other candidate is a frame only when it holds at least one node. A candidate that holds nothing is a plain node (`GR-25`). It keeps its own holder. |
@@ -1426,6 +1428,9 @@ the chosen kind (design 4.2).
   | `LY-11` | The same, but both memberships are learned at step 0 | `membership` of `a` is `['fam-1', 'fam-2']` (lower group id first). `frames` has one key: `fam-1`, which holds `entity:a`. `group:fam-2` is a plain node on ring 1. |
   | `GR-23` | Hand-made: families `clan` and `branch`. `branch` is a member of `clan`. `b` is in `branch`, `c` is in `clan`. Anchor `a`, with a claim to `b` and a claim to `c`. Depth `'all'`, `groupBy: 'family'`. | `frames`: `clan` holds `entity:c` and `group:branch`. `branch` holds `entity:b`. 3 positions: `a`, `b`, `c`. No position for the two groups. `b` and `c` are on ring 1, in one sector. |
   | `GR-26` | Hand-made: the same groups and members, with no `a`. Anchor: group `clan`. Depth `'all'`, `groupBy: 'family'`. | `frames`: `clan` holds `entity:c` only, and `branch` holds `entity:b`. `c` is at `(0, 0)`. `b` is on ring 2. `anchorCentres` has `clan` at `(0, 0)`. `group:branch` is not in the list of `clan`. |
+  | `GR-33` | Hand-made: anchor group `clan` (family). Family `branch` is a member of `clan`, and no node on the map is in `branch`. `c` is in `clan`. Depth `'all'`, `groupBy: 'family'`. | `frames` has one key: `clan`, which holds `entity:c` and `group:branch`. `branch` is a plain node inside the anchor frame. The two are on the centre circle of radius 45: `entity:c` at `(0, -45)` and `group:branch` at `(0, 45)`. |
+  | `GR-31` | Hand-made, the first `LY-08` data, depth 1, `groupBy: 'family'` | `levels` has `a` and the four entities. The two families are level 2, so they are not on the map. `frames` is empty. 5 positions. |
+  | `GR-32` | Hand-made: entity `e` is in group `g`, with `m1` and `m2`. Pair anchor `e`, `g`, `groupBy: 'family'`. | `frames`: `g` holds `entity:m1` and `entity:m2`, and not `entity:e`. `e` is at `(-157.5, 0)`, beside the frame. The same holds for a pair of a child group and its parent group: the child is not in the list of the parent. |
   | `GR-27` | Hand-made `Visible`: family `g1` is a member of family `g2`, and `g2` is a member of `g1`. Both claims have `ended: false`. `e1` is in `g1`, `e2` is in `g2`. Anchor `e1`, depth `'all'`, `groupBy: 'family'`. | No throw, and the call returns. `frames`: `g1` holds `entity:e1`. `g2` holds `entity:e2` and `group:g1`. `group:g2` is not in the list of `g1`. |
   | `GR-28` | Hand-made: duchy `d1`. Family `f1` is a member of `d1`. `b` is in `f1`, `c` is in `d1`. Anchor `a`, with a claim to `b` and a claim to `c`. Depth `'all'`, `groupBy: 'duchy'`. | `frames` has one key: `d1`, which holds `entity:c` and `group:f1`. 4 positions: `a`, `b`, `c` and `group:f1`. `b` is not in the list of `d1`. |
   | `LY-12` | Empty `levels`, with `groupBy: 'none'` and with `groupBy: 'family'` | Empty layout, no throw |
@@ -1684,6 +1689,8 @@ task use any clear placeholder colours, as named constants at the top of `style.
   | `GR-24` | Hand-made: `a` is in family `fam-2` (learned first) and in family `fam-1`. `b` is in `fam-1`. A claim joins `a` and `b`. Anchor `a`, `groupBy: 'family'`. | Both families are `frame` nodes. `a` has the parent `group:fam-2`, and `b` has `group:fam-1`. One membership edge: `entity:a\|group:fam-1`. |
   | `GR-25` | Hand-made, the `LY-11` data of Task 11 (no `b`) | `fam-1` is a node with the class `group`, not `frame`. The edge `entity:a\|group:fam-1` exists. |
   | `GR-26` | Hand-made, the `GR-26` data of Task 11 | Two `frame` nodes. The frame of `branch` has no `data.parent`. The edge `group:branch\|group:clan` exists and holds the membership of `branch` in `clan`. `c` has the parent `group:clan`. |
+  | `GR-33` | Hand-made, the `GR-33` data of Task 11 | `branch` is a node with the class `group` and the parent `group:clan`. No edge holds a membership claim. |
+  | `GR-32` | Hand-made, the `GR-32` data of Task 11 | The node of `e` has no `data.parent`. The edge `entity:e\|group:g` exists, holds the membership of `e` in `g`, and joins `e` to the frame. Both ends have the class `anchor`. |
   | `GR-27` | Hand-made, the `GR-27` data of Task 11 | No throw. The frame of `g1` has the parent `group:g2`. The frame of `g2` has no parent. One membership edge: `group:g1\|group:g2`, which holds only the membership of `g2` in `g1`. |
   | `GR-28` | Hand-made, the `GR-28` data of Task 11 | `f1` is a node with the class `group` and the parent `group:d1`. `b` has no parent. One membership edge: `entity:b\|group:f1`. |
   | `LY-19` | Hand-made: `a` and `b` have one claim, a relationship with `ended: true`. `b` has no other claim. Anchor `a`. | Exactly 1 element: the node of `a`. No node for `b` and no edge. A line needs both ends on the map. |

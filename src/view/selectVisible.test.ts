@@ -781,6 +781,33 @@ describe('selectVisible: output', () => {
     expect(selectVisible(made, reader(1)).membership.get('a')).toEqual(['g2', 'g1'])
   })
 
+  it('[GR-17] breaks a tie by group id, not by claim id', () => {
+    const made = handMade({
+      entities: ['a'],
+      groups: ['g1', 'g2'],
+      names: [name('name-a', entity('a'), 0), name('name-g1', group('g1'), 0), name('name-g2', group('g2'), 0)],
+      // Both are learned at step 0. The claim ids are in the opposite order of the group ids.
+      claims: [
+        claim('m1', entity('a'), group('g2'), 0, membership),
+        claim('m2', entity('a'), group('g1'), 0, membership),
+      ],
+    })
+    expect(selectVisible(made, reader(0)).membership.get('a')).toEqual(['g1', 'g2'])
+  })
+
+  it('[GR-17] lists a group once when two current memberships name it', () => {
+    const made = handMade({
+      entities: ['a'],
+      groups: ['g'],
+      names: [name('name-a', entity('a'), 0), name('name-g', group('g'), 0)],
+      claims: [
+        claim('m1', entity('a'), group('g'), 0, membership),
+        claim('m2', entity('a'), group('g'), 1, membership),
+      ],
+    })
+    expect(selectVisible(made, reader(1)).membership.get('a')).toEqual(['g'])
+  })
+
   it('[VR-23] gives nothing for a version that the snapshot does not have', () => {
     const visible = selectVisible(snapshot, { versionId: 'no-such-version', limit: 'all' })
     expect(visible.nodes).toEqual([])

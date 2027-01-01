@@ -51,7 +51,7 @@ the author and the naming style with them. It does not share code, tech or visua
 | **Universe** | One story world and everything told in it, in every version (web novel, light novel, manga, anime). Shown as 作品 in the interface. It holds its versions (see 3.7) and the in-world calendar. For real-world gossip later, a universe is one area of the real world. |
 | **Entity** | A character, and later a real person. Has one permanent ID. Short description, image. An entity is always one node. When two entities are the same person, a `same-person` claim links them. See 3.6. An entity stores no "reader learns at" and no "applies to". Both are computed from its names. See 3.7. An entity has no in-world time of its own. |
 | **Name** | A name of an entity or a group. See 3.3. |
-| **Group** | Something entities belong to. A group is a node like an entity: it has claims, a level and a place on the map. Has a kind (family, company, temple, duchy, noble rank, retainer group and so on). It has no plain name field. Its names are Name records, so a group has names over time as an entity does. It has no parent field. A child group is joined to its parent group by a claim of kind membership, from the child to the parent. The claim has a start, an end and a "reader learns at" like any claim. So a group can change its parent over time. |
+| **Group** | Something entities belong to. A group is a node like an entity: it has claims, a level and a place on the map. Has a kind (family, company, temple, duchy, noble rank, retainer group and so on). It has no plain name field. Its names are Name records, so a group has names over time as an entity does. It has no parent field. A child group is joined to its parent group by a claim of kind membership, from the child to the parent. The claim has a start, an end and a "reader learns at" like any claim. So a group can change its parent over time. The data check refuses a loop of parent groups (`group-cycle`). It counts only memberships with no end, and it looks at one version at a time, because only such memberships are sure to hold at the same time. A `parentId` written on a group is refused with a message that names the fix. |
 | **Claim** | One line or one fact. See 3.2. |
 | **Event** | Something that happened. Lists its participants and each one's role. A participant is an entity or a group. A group participant means the group itself took part, for example a contract between two companies or a war between two duchies. It does not mean that every member took part. An event where only members took part names those entities, not the group. Has in-world time. See 3.4. |
 | **Period** | A named span of in-world time. Can sit inside another period. A period is visible from the start. It may carry an optional "reader learns at". See 3.4. |
@@ -518,7 +518,7 @@ Certainty and "known by" already exist. The model does not need a redesign.
 
   | "Group by" | View | What is drawn |
   |---|---|---|
-  | None | Individual view | Every group on the map is a plain node, like an entity. A membership is a line between the member and the group. The membership of a child group in its parent group is a line between the two group nodes. |
+  | None | Individual view | Every group on the map is a plain node, like an entity. A membership is a line between the member and the group, with an arrow from the member to the group. The membership of a child group in its parent group is a line between the two group nodes. |
   | One kind | Framed view | The groups of that kind are frames around their members. Every other group on the map is a plain node with membership lines. |
 
   Rules of the framed view:
@@ -527,11 +527,12 @@ Certainty and "known by" already exist. The model does not need a redesign.
   |---|---|
   | What a frame holds | Its current members that are on the map: entities and child groups. |
   | A membership that a frame shows | It has no line. The frame shows it. |
-  | Every other membership | It is a line, as in the individual view. The line goes to the plain node of the group, or to its frame. |
+  | Every other membership | It is a line, as in the individual view, with an arrow from the member to the group. The line goes to the plain node of the group, or to its frame. |
   | A child group whose parent is a frame | It is inside the frame of its parent. When the child is a frame too, it is a nested frame. When it is of another kind, it is a plain node inside the frame. |
   | A node in two groups of the chosen kind | One frame holds it (see 4.3). Its membership of the other group is a line to that frame. |
   | A group of the chosen kind that holds no node on the map | It is a plain node. A frame needs something inside it. The anchor group is the exception (next row). |
   | The anchor is a group | It always gets a frame, also when its kind is not the chosen kind, and also when it has no current member the viewer may see (see 4.3). Its members sit inside the frame at the centre. |
+  | A child group of the anchor group that is a plain node | It sits inside the anchor frame, like any other member. This holds for a child of another kind, and for a child of the chosen kind that holds no node on the map. |
   | A child group of the anchor group that is a frame itself | It is drawn as its own frame, outside the anchor frame, with a membership line between the two frames. No frame is nested inside the anchor frame. The anchor frame is a small circle at the centre. A nested frame would have to reach out to the rings, and the anchor frame would then cover most of the map. |
   | A group past the depth | It is not on the map, so it is not a frame. A node on the outermost ring can so have no frame, though it is in a group of the chosen kind. |
 
@@ -547,11 +548,11 @@ Certainty and "known by" already exist. The model does not need a redesign.
 | Rule | Detail |
 |---|---|
 | The anchor is at the centre | It never moves over time. |
-| Distance shows level | Level 1 on the first ring, level 2 on the second, and so on. A group that is a plain node sits on the ring of its level, like an entity. One exception, in the framed view: the members of an anchor group are level 1, and they sit inside the anchor frame at the centre. |
+| Distance shows level | Level 1 on the first ring, level 2 on the second, and so on. A group that is a plain node sits on the ring of its level, like an entity. One exception, in the framed view: the members of an anchor group are level 1, and they sit inside the anchor frame at the centre. So ring 1 can be empty there: it holds only the level 1 nodes that are not members. Level 2 nodes still sit on ring 2. |
 | Direction shows group | In the framed view each frame has a sector. Its members stay together. A nested frame keeps its members together inside the sector of its parent. In the individual view there are no sectors. |
 | Direction does not follow the playhead | Sectors are computed from everything inside the reader's limit, not from one moment. So moving the playhead does not change a node's direction. |
 | What can change a direction | A change of one of these: anchor, depth, "group by", version, the reader's limit. |
-| A node in two groups of the chosen kind | One frame holds it. Until step 3 (a temporary rule, because there is no playhead yet): the group whose membership the reader learned first (the lower "reader learns at"; on a tie the lower group id). From step 3: the group it joined first in in-world order. Its membership of the other group is a line to that frame. The same rule picks the parent frame of a child group with two parents. A member of an anchor group is always held by the anchor frame. |
+| A node in two groups of the chosen kind | One frame holds it. Until step 3 (a temporary rule, because there is no playhead yet): the group whose membership the reader learned first (the lower "reader learns at"; on a tie the lower group id). From step 3: the group it joined first in in-world order. Its membership of the other group is a line to that frame. The same rule picks the parent frame of a child group with two parents. A member of an anchor group is held by the anchor frame. One exception: a child group that is a frame itself sits outside the anchor frame (4.2). |
 | The current name of an entity or a group | Until step 3 (a temporary rule, because there is no playhead yet): among the main names the viewer may see, the ones that have not ended come first, and then the name with the highest "reader learns at" is used. From step 3: the main name that is valid at the in-world playhead (see 3.3). |
 | Distance can change over time | A node moves inward or outward when its level changes. |
 | A tie ends | An ended tie does not count for the level. So the node moves outward, to the level that its other ties give. A membership is a tie like any other claim. |
