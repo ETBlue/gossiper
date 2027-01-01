@@ -76,7 +76,7 @@ has a test file next to it, named `<name>.test.ts`.
 3. **Keep command output small.** Send long output to a file in the scratchpad. Print the
    exit code and the last 3 lines.
 4. **PR descriptions and agent reports** use the five-section format in
-   `/Users/etblue/Code/GitHub/player1inventory/docs/global/ai-sop/2026-12-14-pr-and-report-format.md`.
+   `docs/global/ai-sop/2026-12-14-pr-and-report-format.md` of the repo `ETBlue/player1inventory`.
    After creating a PR, attach it to milestone 1:
    `gh api repos/ETBlue/gossiper/issues/<n> --method PATCH --field milestone=1`.
 5. **Test first.** For every pure function: write the failing test, run it and see it fail,
@@ -84,10 +84,19 @@ has a test file next to it, named `<name>.test.ts`.
 6. **No new third-party package** beyond the ones this plan names, unless the owner agrees.
 7. **Commit after every task.** End each commit message with
    `Co-Authored-By: Claude Fable 5.2 <noreply@anthropic.com>`.
-8. **Never merge a PR.** The owner merges.
+8. **Who merges a PR.**
+   - A PR with any UI change: attach screenshots to the PR description. The owner reviews
+     and merges it.
+   - A PR with no UI change and no known gap: the agent merges it when the gate passes.
+   - A PR with no UI change but with known gaps: tell the owner the known gaps. Do not
+     merge before the owner answers.
+
+   "The gate" means: CI passes, and the review agent approves with no "must fix" left. A
+   "known gap" is anything the PR's "Known gaps" part lists. A difference from the plan
+   that the owner has not accepted is a known gap.
 9. **Edge cases have IDs.** Every test for an edge case has the case ID at the start of
    its title, in square brackets, for example `[SP-03]`. A new edge case is added to
-   `docs/edge-cases.md` in the same commit as its test. Each test table below gives the
+   `docs/edge-cases.md` in the same commit as its test. Each test table in the plan gives the
    case ID of every row.
 10. **Pure code.** Code in `src/model`, `src/view` and `src/graph/buildElements.ts` is
     pure. It does not import React or Cytoscape.
