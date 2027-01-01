@@ -53,9 +53,15 @@ Pass these down in every subagent brief.
    - A PR with no UI change but with known gaps: tell the owner the known gaps. Do not
      merge before the owner answers.
 
-   "The gate" means: CI passes, and the review agent approves with no "must fix" left. A
-   "known gap" is anything the PR's "Known gaps" part lists. A difference from the plan
-   that the owner has not accepted is a known gap.
+   "The gate" means: CI passes, and the review agent approves with no "must fix" left.
+
+   A "known gap" is something that is still missing, unfinished or limited after the PR,
+   and that the PR does not fix. Coding agents usually find these during the work. Each
+   one goes under "Known gaps" in the PR description and in the agent's report. A bug
+   that was found but not fixed is a known gap.
+
+   A difference from the plan is not a known gap. It goes under "What the plan got
+   wrong": what the plan said, what was true, and what was done instead.
 9. **Edge cases have IDs.** Every test for an edge case has the case ID at the start of
    its title, in square brackets, for example `[SP-03]`. A new edge case is added to
    `docs/edge-cases.md` in the same commit as its test. Each test table below gives the
