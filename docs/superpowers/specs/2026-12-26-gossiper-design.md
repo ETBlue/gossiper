@@ -46,7 +46,7 @@ the author and the naming style with them. It does not share code, tech or visua
 | **Name** | A name of an entity or a group. See 3.3. |
 | **Group** | Something entities belong to. Has a kind (family, company, temple, duchy, noble rank, retainer group and so on) and an optional parent group. It has no plain name field. Its names are Name records, so a group has names over time as an entity does. |
 | **Claim** | One line or one fact. See 3.2. |
-| **Event** | Something that happened. Lists the entities involved and each one's role. Has in-world time. See 3.4. |
+| **Event** | Something that happened. Lists its participants and each one's role. A participant is an entity or a group. A group participant means the group itself took part, for example a contract between two companies or a war between two duchies. It does not mean that every member took part. An event where only members took part names those entities, not the group. Has in-world time. See 3.4. |
 | **Period** | A named span of in-world time. Can sit inside another period. |
 | **Source** | Where a fact comes from: publication (a novel volume, a fanbook, a web page), chapter or fanbook Q&A number, link. A source reference on a record can also name the step of the reference version (the volume) and a chapter number. Both are optional. They allow a finer reader's limit later, for example by chapter. |
 
@@ -204,9 +204,11 @@ Until then it is shown as current.
 
 Nobody writes these by hand. All of them count only records the viewer may see.
 
-- **Interaction strength:** one count per pair: the number of visible events that both
-  take part in. Sets line thickness.
-- **Importance:** the count of visible claims and events per entity. Sets node size.
+- **Interaction strength:** one count per pair: the number of visible events that name
+  both ends of the pair as participants. Sets line thickness. The pair can be two
+  entities, two groups, or an entity and a group.
+- **Importance:** the count of visible claims and events per entity or group. Sets node size.
+- A group participant counts only for the group itself, never for its members.
 - **Level:** the number of steps from the anchor at the playhead. A `same-person` claim
   counts as a normal tie. An ended claim does not count. A claim counts as ended only
   when the viewer can see its end (3.4). An entity with no path of current claims to the
@@ -589,7 +591,7 @@ The spoiler filter uses "reader learns at" in both modes.
   | Name | Where | Content |
   |---|---|---|
   | "Related events" | Under each claim | The claim's own related events (3.2): the events that back this claim. Only the events the viewer may see. |
-  | "Events with both" | At the end of the panel | Every visible event in which both entities take part, in order. |
+  | "Events with both" | At the end of the panel | Every visible event that names both ends of the pair as participants, in order. One rule for every pair. Two entities: events that name both entities. Two groups: the group-level events that name both groups. An entity and a group: events that name that entity and that group. |
 
   Until step 3, every list of events in a panel is ordered by record ID. This is a
   temporary rule, because the in-world order is built in step 3. From step 3 the lists
@@ -599,7 +601,9 @@ The spoiler filter uses "reader learns at" in both modes.
   An event can be in both lists.
 - When the line panel is opened from
   a line of one kind in multiple mode, that kind is highlighted and scrolled into view.
-- The group panel lists current members, the group's claims and its events. Members who
+- The group panel lists current members, the group's claims and its events. Its events
+  are the visible events that name the group as a participant. Events of its members are
+  not listed there. A group-level event is not listed in the panels of the members. Members who
   have left, as the viewer sees it, are listed in the folded ended block.
 - A panel also opens for a visible entity or group that is not on the map (see 4.2). The
   map does not change then.
@@ -737,6 +741,9 @@ Rules for agents:
   not state as `estimated`. Leave an event undated only when the context gives nothing.
   The check run and the owner's review look at estimated times as they look at any
   other claim.
+- Name a group as a participant of an event only when the source presents the group
+  itself as acting, for example "the two companies signed a contract". When only some
+  members acted, name those entities and not the group.
 - Record "known by" only where the story treats it as important: a secret, a lie, a
   reveal, a mistaken identity. Then record who knows it and since when. For an ordinary
   claim, do not search for it. Leave "known by" empty. Empty means "not recorded", and the

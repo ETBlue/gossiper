@@ -476,6 +476,7 @@ Model rules that come from the design. Every task in this PR follows them.
     id: Id,
     title: Text,
     note: Text.optional(),
+    // A participant is an entity or a group. A group means the group itself took part, not its members.
     participants: z.array(z.object({ ref: NodeRef, role: Text.optional() })).min(1),
     date: FuzzyDate.optional(),
     periodId: Id.optional(),
@@ -550,6 +551,7 @@ export function checkDraft(draft: DraftUniverse): DraftProblem[]
   | `VR-08` | `no-reference-version` | Not exactly one version has `isReference: true` |
   | `VR-08` | `no-default-version` | Not exactly one version has `isDefault: true` |
   | `DC-08` | `unknown-ref` | A `NodeRef`, `sourceId`, `eventIds` item, `periodId`, `parentId`, a time bound's event or period id, knower id, `appliesTo` item, order link event id, or `defaultAnchor` points to a record that does not exist |
+  | `DC-17` | `unknown-ref` | An event participant is a group ref that points to a group that does not exist. The same event with two groups that exist gives no problem. |
   | `DC-08` | `unknown-step` | A value of `learnAt`, of `truthLearnAt`, or of a time bound's `learnAt` is not a step id of that version. Or a `stepTable` value, or a `stepId` of a source reference, is not a step id of the reference version. |
   | `VR-10` | `no-reference-learn-at` | A `learnAt` has no value for the reference version, and the record applies to the reference version (its `appliesTo` is empty or holds the reference version) |
   | `VR-17` | `no-learn-at` | A record does not apply to the reference version, and its `learnAt` has no value for a version that it applies to. The problem is given once per missing version. |
@@ -660,6 +662,7 @@ The default version plays no part in this. Changing `isDefault` changes no posit
   | `VR-18` | The same versions. A claim learned at `p1v2` with a date bound `happensUntil` whose `learnAt` is `{ ln: 'p2v1' }` | `happensUntil.learnAt.ln === 2` and `happensUntil.learnAt.manga === 4` |
   | `VR-18` | The same versions. A belief learned at `p1v2` with `truthLearnAt: { manga: 'm4' }` only | `truthLearnAt.manga === 3`. `truthLearnAt.ln === 1`, the record's position: the field has no value for the reference version. |
   | `VR-18` | The same versions. A belief learned at `p1v2` with `truthLearnAt: { ln: 'p1v1' }` | `truthLearnAt.ln === 1` and `truthLearnAt.manga === 2`. Both are raised to the record's position: never earlier than the record. |
+  | `DC-17` | An event whose participants are two groups, each with a role, and no entity | The snapshot keeps both participants as group refs. No member of either group is added as a participant. |
   | `KN-04` | A claim with certainty `canon`, one source, and a `knownBy` entry with no `certainty` and no `sources` | The entry has `certainty: 'canon'` and the same one source |
   | `NM-10` | An entity with a nickname learned at `p1v2` and a main name learned at `p1v1`. A second entity whose only name has `appliesTo: ['ln']`. | The first has `learnAt.ln === 0`. The second has `learnAt.manga === null`. |
   | `DC-16` | A thought, a same-person claim and a fact, all with no `direction` | In the snapshot their `direction` is `one-way`, `mutual` and `none` |
@@ -727,7 +730,8 @@ below, the universe has 16 names.
 | `guild` | company | 測試公會, then 新公會. See `name-guild-new` below. |
 | `temple` | temple | 測試神殿 |
 
-**Events: 7.** Learned at the same matching step in `comic`, except the two swap events.
+**Events: 8.** Learned at the same matching step in `comic`, except the two swap events.
+Seven events name only entities. One, `ev-contract`, is a group-level event.
 
 | Id | Participants | Learned at (`novel`) | Note |
 |---|---|---|---|
@@ -738,6 +742,7 @@ below, the universe has 16 names.
 | `ev-adoption` | `jia`, `yi` | `p2v1` | The name change of `yi`. No `date`. `periodId` is `period-early`, and `timeBasis` is `'estimated'`: a vague time that is still inside a period. So it is not undated. |
 | `ev-reveal` | `jia`, `ding` | `p2v1` | |
 | `ev-move` | `bing` | `p2v1` | The group change of `bing` |
+| `ev-contract` | group `shop`, group `guild` | `p1v2` | A group-level event: the two groups took part, and no entity is named. `claim-group-group` points to it with `eventIds`. It has a `date`. |
 
 Every event except `ev-undated` and `ev-adoption` has a `date`. Every record except
 `ev-adoption` has `timeBasis` `'stated'` (left out in the data). This holds for
@@ -756,7 +761,7 @@ Ties between entities:
 
 | Id | Kind | Between | Learned at | Detail |
 |---|---|---|---|---|
-| `rel-jia-yi` | relationship, family, mutual | `jia`, `yi` | `p1v1` | `eventIds` is `['ev-adoption']`. It is the only claim with an `eventIds` value. `ev-adoption` is learned at `p2v1`, later than the claim. |
+| `rel-jia-yi` | relationship, family, mutual | `jia`, `yi` | `p1v1` | `eventIds` is `['ev-adoption']`. Only this claim and `claim-group-group` have an `eventIds` value. `ev-adoption` is learned at `p2v1`, later than the claim. |
 | `rel-yi-bing` | relationship, friendship, mutual | `yi`, `bing` | `p1v1` | |
 | `rel-bing-ding` | relationship, mentor, mutual | `bing`, `ding` | `p1v1` | |
 | `rel-ding-wu` | relationship, family, mutual | `ding`, `wu` | `p1v1` | |
@@ -776,7 +781,7 @@ Other claims:
 | Id | Kind | From, to | Learned at | Detail |
 |---|---|---|---|---|
 | `fact-bing` | fact | `bing`, no `to` | `p1v2` | `knownBy`: entity `jia` with no `since`, no `certainty` and no `sources`; entity `ding` since `ev-reveal`, with certainty `implied` and its own source. It joins nobody. |
-| `claim-group-group` | relationship, rivalry, mutual | `shop`, `guild` | `p1v1` | `knownBy`: `common` |
+| `claim-group-group` | relationship, rivalry, mutual | `shop`, `guild` | `p1v1` | `knownBy`: `common`. `eventIds` is `['ev-contract']`, learned at `p1v2`, later than the claim. |
 | `member-jia-house-a` | membership | `jia` -> `house-a` | `p1v1` | |
 | `member-yi-house-a` | membership | `yi` -> `house-a` | `p1v1` | |
 | `member-yi-shop` | membership | `yi` -> `shop` | `p1v1` | |
@@ -821,7 +826,7 @@ Every record has certainty `canon`, except `claim-late` (`author`) and
   | Case ID | Case | Expected |
   |---|---|---|
   | `DC-14` | `DraftUniverse.parse` on the data, then `checkDraft` | parses, and `checkDraft` returns `[]` |
-  | `DC-14` | `buildSnapshot` | does not throw. The snapshot has 9 entities, 5 groups, 16 names, 28 claims, 7 events, 1 period, 1 order link. |
+  | `DC-14` | `buildSnapshot` | does not throw. The snapshot has 9 entities, 5 groups, 16 names, 28 claims, 8 events, 1 period, 1 order link. |
   | `TM-12` | The snapshot | `ev-adoption.timeBasis` is `'estimated'`. `ev-swap-1.timeBasis` is `'stated'`. |
   | `DC-14` | Every id in the tables above | exists in the snapshot |
   | `NM-10` | The snapshot | `geng.learnAt.novel` is 1. `jia.learnAt.novel` is 0. `guild.learnAt.novel` is 0, from `name-guild`, not from `name-guild-new`. |
@@ -838,7 +843,7 @@ Every record has certainty `canon`, except `claim-late` (`author`) and
   `<id>: <n> entities, <n> claims, <n> events`. On a problem, print each `DraftProblem` on
   its own line and exit 1.
 - [ ] **Step 6.** Run `pnpm build:snapshots`. Expected:
-  `test-universe: 9 entities, 28 claims, 7 events` and exit 0.
+  `test-universe: 9 entities, 28 claims, 8 events` and exit 0.
 - [ ] **Step 7.** Commit: `feat(data): add the test universe and the snapshot script`.
 
 ### Task 7: edge case check
@@ -1145,15 +1150,19 @@ Rules:
 ```ts
 /** Unordered pair key: the two node keys sorted and joined with "|". */
 export function pairKey(a: NodeRef, b: NodeRef): string
-/** Pair key -> number of visible events both nodes take part in. One count per pair. */
+/** Pair key -> number of visible events that name both nodes as participants. One count per pair. */
 export function interactionStrength(visible: Visible): Map<string, number>
-/** Node key -> visible claims that touch it, plus visible events it takes part in. */
+/** Node key -> visible claims that touch it, plus visible events that name it as a participant. */
 export function importance(visible: Visible): Map<string, number>
 ```
 
 Both functions take a `Visible` value. So they count only records the viewer may see
 (design 3.5). A claim touches a node when the node is its `from` or its `to`. Memberships
 and facts count. Being in `knownBy` does not count.
+
+A node here is an entity or a group. An event counts for the nodes it names as
+participants, and for no other node. So a group-level event counts for the group itself
+and never for its members. An event of a member does not count for the group.
 
 - [ ] **Step 1.** Write failing tests. First use a small hand-made `Visible` value with 3
   nodes, 2 claims and 3 events, where the right numbers are easy to count by hand. Add one
@@ -1166,6 +1175,8 @@ and facts count. Being in `knownBy` does not count.
   | `SP-08` | 0 | `interactionStrength` has no entry for `jia`–`yi`. No event is visible. |
   | `SP-08` | 1 | `jia`–`yi` is 1 (`ev-swap-1`) |
   | `SP-08` | `'all'` | `jia`–`yi` is 3 (`ev-swap-1`, `ev-swap-2`, `ev-adoption`) |
+  | `GR-14` | 0, then 1 | `interactionStrength` has no entry for `group:guild\|group:shop`, then it is 1 (`ev-contract`) |
+  | `GR-14` | `'all'` | No pair of a member of `shop` and a member of `guild` has an entry: not `yi`–`wu`, `yi`–`ji`, `geng`–`wu` or `geng`–`ji`. `importance` of `shop` is 5 (`claim-group-group`, 3 memberships, `ev-contract`). `importance` of `guild` is 4 (`claim-group-group`, 2 memberships, `ev-contract`). `importance` of `yi` is 13: 9 claims and 4 events (`ev-swap-1`, `ev-swap-2`, `ev-undated`, `ev-adoption`). `ev-contract` is not counted for `yi`. |
   | `SP-08` | 0 | `importance` of `jia` is 7: `rel-jia-yi`, `addr-jia-yi`, `addr-yi-jia`, `thought-jia-yi-pos`, `thought-yi-jia-neg`, `claim-mask-jia`, `member-jia-house-a`, and no event |
   | `SP-08` | `'all'` | `importance` of `jia` is 12: the 7 claims, plus `claim-late`, plus 4 events (`ev-swap-1`, `ev-swap-2`, `ev-adoption`, `ev-reveal`) |
   | `SM-04` | `'all'` | `importance` of `mask` is 3 (`claim-mask-jia`, `same-xin-mask`, `rel-mask-ji`). `importance` of `xin` is 1 (`same-xin-mask`). The two are not added together: neither is 4. |
@@ -1814,8 +1825,8 @@ are not shown. This is design 3.2: the events that back this claim.
 | Panel | Content, top to bottom |
 |---|---|
 | `NodePanel` | Name in TW Mandarin and Japanese. Other visible names of this entity (the `names` list without the current one). Groups. A **facts** block with the entity's claims of kind `fact`. Then claims grouped by the other node, each group a button that selects that pair. |
-| `LinePanel` | Both names. Then one block per claim kind, in `KIND_ORDER` (same-person, relationship, debt, address, thought, belief, other). A kind with no claim has no block. The heading of a kind block shows the kind and one count: every visible claim of that kind for the pair, current and ended, in all directions. For example "address: 2". Under the heading the claims are split by direction into up to three parts, in this order: **mutual**, **A toward B**, **B toward A**. A is the first node of the pair key. A part with no claim is not shown. A direction part has no count. Each claim shows its own **related events** (see `ClaimRow`). At the end of the panel comes the list **events with both** (`strings.eventsWithBoth`): every visible event in which both entities take part, in `Visible` order (by event id, until step 3). The two lists are different lists, and one event can be in both. |
-| `GroupPanel` | Name and kind. Other visible names of the group. Current members (from `membership`), each a button that selects the member. Then the ended block with the members who have left: the entities of the visible membership claims of this group that have `ended: true`, each a button too. An entity that left and joined again is listed once, as current. Claims of the group. Events of the group, in `Visible` order. |
+| `LinePanel` | Both names. Then one block per claim kind, in `KIND_ORDER` (same-person, relationship, debt, address, thought, belief, other). A kind with no claim has no block. The heading of a kind block shows the kind and one count: every visible claim of that kind for the pair, current and ended, in all directions. For example "address: 2". Under the heading the claims are split by direction into up to three parts, in this order: **mutual**, **A toward B**, **B toward A**. A is the first node of the pair key. A part with no claim is not shown. A direction part has no count. Each claim shows its own **related events** (see `ClaimRow`). At the end of the panel comes the list **events with both** (`strings.eventsWithBoth`): every visible event that names both ends of the pair as participants, in `Visible` order (by event id, until step 3). This is one rule for every pair: two entities, two groups (the group-level events that name both groups), or an entity and a group. The two lists are different lists, and one event can be in both. |
+| `GroupPanel` | Name and kind. Other visible names of the group. Current members (from `membership`), each a button that selects the member. Then the ended block with the members who have left: the entities of the visible membership claims of this group that have `ended: true`, each a button too. An entity that left and joined again is listed once, as current. Claims of the group. Events of the group: the visible events that name the group as a participant, in `Visible` order. Events of its members are not listed. |
 
 Rules for all panels:
 
@@ -1859,6 +1870,11 @@ Rules for all panels:
   | `PN-11` | Group, `shop` | limit 1, anchor `jia`. Click the member button of `geng`. | `update` is called with `{ selected: 'entity:geng' }` only. The anchor is not in the call. |
   | `PN-11` | Node, `geng` | limit 1, anchor `jia`. `geng` is not on the map. | The panel opens and shows 測試庚. It has the "設為中心" button. Clicking it calls `update` with the anchor `entity:geng`. |
   | `PN-11` | Node, `ji` | limit 1, anchor `jia`. `ji` is not on the map. | The panel opens and shows 測試己. `claim-ended`'s label is inside the ended block. |
+  | `PN-13` | Line, `shop`–`guild` | | "Events with both" holds `ev-contract` only. "Related events" under `claim-group-group` holds `ev-contract`. |
+  | `PN-13` | Line, `shop`–`guild` | limit 0 | The panel lists `claim-group-group`. It has no "related events" list, and "events with both" is empty: `ev-contract` is learned at `p1v2`. |
+  | `PN-13` | Group, `shop` | | The events list holds `ev-contract` only. It does not hold `ev-undated` or `ev-swap-1`, which name the member `yi`. |
+  | `PN-13` | Node, `yi`, then node `wu` | | The label of `ev-contract` is not in the document. A group-level event is not shown for a member. |
+  | `PN-13` | Line, `jia`–`yi` | | "Events with both" still holds exactly `ev-adoption`, `ev-swap-1`, `ev-swap-2`. Not `ev-contract`. |
   | `PN-06` | Any | click "設為中心" | `update` is called with the right anchor. For a line it is the pair. |
   | `SL-11` | Line, `shop`–`guild` | `selected` is `group:guild\|group:shop`. Click "設為中心". | The panel lists `claim-group-group`. `update` is called with the pair anchor of group `guild` and group `shop`. |
 
