@@ -116,6 +116,11 @@ describe('the test universe', () => {
     const s = snapshot()
     expect(byId(s.events, 'ev-adoption').timeBasis).toBe('estimated')
     expect(byId(s.events, 'ev-swap-1').timeBasis).toBe('stated')
+    // Every event, claim and order link has a timeBasis. Only one is estimated.
+    const estimated = [...s.events, ...s.claims, ...s.orderLinks]
+      .filter((record) => record.timeBasis !== 'stated')
+      .map((record) => record.id)
+    expect(estimated).toEqual(['ev-adoption'])
   })
 
   it('[NM-10] computes where an entity and a group are learned from their names', () => {

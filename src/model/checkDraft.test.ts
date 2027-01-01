@@ -368,6 +368,24 @@ describe('checkDraft', () => {
         byId(d.claims, 'c-rel').learnAt = { ln: 'p1v1', anime: 'a1' }
       },
     ],
+    [
+      'a version key of truthLearnAt',
+      'c-belief',
+      (d) => {
+        byId(d.claims, 'c-belief').truthLearnAt = { ln: 'p1v2', anime: 'a1' }
+      },
+    ],
+    [
+      'a version key of the learnAt of a time bound',
+      'c-rel',
+      (d) => {
+        byId(d.claims, 'c-rel').happensUntil = {
+          kind: 'date',
+          date: { earliest: 10, latest: 20, precision: 'year' },
+          learnAt: { anime: 'a1' },
+        }
+      },
+    ],
   ]
 
   it.each(unknownRefs)('[DC-08] flags an unknown reference: %s', (_what, recordId, change) => {
@@ -432,6 +450,22 @@ describe('checkDraft', () => {
       'c-rel',
       (d) => {
         byId(d.claims, 'c-rel').sources = [{ sourceId: 'book', stepId: 'm1' }]
+      },
+    ],
+    [
+      'a stepId of a source reference of a knownBy entry',
+      'c-rel',
+      (d) => {
+        byId(d.claims, 'c-rel').knownBy = [
+          { knower: { type: 'common' }, certainty: 'canon', sources: [{ sourceId: 'book', stepId: 'm1' }] },
+        ]
+      },
+    ],
+    [
+      'a stepId of a source reference of an order link',
+      'ol-1',
+      (d) => {
+        byId(d.orderLinks, 'ol-1').sources = [{ sourceId: 'book', stepId: 'm1' }]
       },
     ],
   ]
