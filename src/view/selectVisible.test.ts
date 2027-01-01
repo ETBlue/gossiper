@@ -536,6 +536,27 @@ describe('selectVisible: output', () => {
     expect(selectVisible(made, reader(1)).membership.get('a')).toEqual(['g2', 'g1'])
   })
 
+  it('names the parent of a group only when the parent is a visible node', () => {
+    const made = handMade({
+      entities: ['a'],
+      groups: ['child', 'parent'],
+      names: [
+        name('name-a', entity('a'), 0),
+        name('name-child', group('child'), 0),
+        name('name-parent', group('parent'), 1),
+      ],
+    })
+    const linked = {
+      ...made,
+      groups: made.groups.map((g) => (g.id === 'child' ? { ...g, parentId: 'parent' } : g)),
+    }
+    expect(node(selectVisible(linked, reader(0)), group('child'))).not.toHaveProperty('parentId')
+    expect(node(selectVisible(linked, reader(1)), group('child'))).toHaveProperty(
+      'parentId',
+      'parent',
+    )
+  })
+
   it('gives nothing for a version that the snapshot does not have', () => {
     const visible = selectVisible(snapshot, { versionId: 'no-such-version', limit: 'all' })
     expect(visible.nodes).toEqual([])
