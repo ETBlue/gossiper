@@ -998,7 +998,7 @@ export type VisibleNode =
 export type VisibleClaim = SnapshotClaim & {
   /** The claim has an end, and the viewer can see that end. */
   ended: boolean
-  /** knownBy is not empty and every knower in it is an entity. */
+  /** knownBy is not empty and every knower in it is an entity. Uses the visible entries only. */
   private: boolean
 }
 
@@ -1044,8 +1044,11 @@ Rules:
    event is visible when that event is in the result. An entry whose `since` is a period
    or a date follows rule 4. An entry whose `appliesTo` leaves out the viewer's version is
    dropped.
-8. **Private.** `private` is computed from the full `knownBy` list of the snapshot, before
-   rule 7 hides entries. An empty list gives `false`. It means "not recorded".
+8. **Private.** `private` is computed from the `knownBy` list after rule 7: only the
+   entries the viewer may see, in the viewer's version. A hidden entry must not change
+   it. If it did, a reader could tell that a group or everyone learns the claim later
+   (`KN-11`). An empty list gives `false`. It means "not recorded". A list whose entries
+   are all hidden is empty.
 9. **Belief.** The `truth` of a belief is replaced by `'unknown'` while its
    `truthLearnAt` does not pass rule 1.
 10. **Order links.** An order link is in the result when both of its events are in the

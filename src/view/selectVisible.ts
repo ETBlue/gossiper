@@ -23,7 +23,10 @@ export type VisibleNode =
 export type VisibleClaim = SnapshotClaim & {
   /** The claim has an end, and the viewer can see that end. */
   ended: boolean
-  /** knownBy is not empty and every knower in it is an entity. */
+  /**
+   * knownBy is not empty and every knower in it is an entity.
+   * This uses the knownBy of this value: only the entries the viewer may see.
+   */
   private: boolean
 }
 
@@ -180,6 +183,7 @@ export function selectVisible(snapshot: Snapshot, viewer: Viewer): Visible {
       const { happensFrom, happensUntil, truth, truthLearnAt, ...rest } = claim
       const ended = boundVisible(happensUntil)
       const truthVisible = truthLearnAt !== undefined && learned(truthLearnAt)
+      const knownBy = visibleKnownBy(claim.knownBy)
       const visibleClaim: VisibleClaim = {
         ...rest,
         // A bound the viewer cannot see yet is left out.
@@ -190,11 +194,11 @@ export function selectVisible(snapshot: Snapshot, viewer: Viewer): Visible {
         ...(truthVisible ? { truthLearnAt } : {}),
         // An event the viewer cannot see yet is not named.
         eventIds: claim.eventIds.filter((id) => eventIds.has(id)),
-        knownBy: visibleKnownBy(claim.knownBy),
+        knownBy,
         ended,
-        // Rule 8. From the full list of the snapshot, before entries are hidden.
-        private:
-          claim.knownBy.length > 0 && claim.knownBy.every((entry) => entry.knower.type === 'entity'),
+        // Rule 8. From the visible entries only. A hidden entry must not change the
+        // value, or the reader could tell that a group or everyone learns it later.
+        private: knownBy.length > 0 && knownBy.every((entry) => entry.knower.type === 'entity'),
       }
       return visibleClaim
     })

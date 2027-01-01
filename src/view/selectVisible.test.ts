@@ -7,6 +7,8 @@ import {
   type SnapshotClaim,
   type SnapshotEvent,
   type SnapshotName,
+  type SnapshotOrderLink,
+  type SnapshotPeriod,
   type SnapshotTimeRef,
 } from '../model/snapshot'
 import { selectVisible, type Visible, type VisibleNode } from './selectVisible'
@@ -119,6 +121,21 @@ const dateBound = (position: number): SnapshotTimeRef => ({
   learnAt: learned(position),
 })
 
+const membership = { kind: 'membership' as const, direction: 'one-way' as const }
+
+/** A copy of a snapshot with every list of records in the opposite order. */
+function reversed(original: Snapshot): Snapshot {
+  return {
+    ...original,
+    entities: [...original.entities].reverse(),
+    names: [...original.names].reverse(),
+    groups: [...original.groups].reverse(),
+    claims: [...original.claims].reverse(),
+    events: [...original.events].reverse(),
+    orderLinks: [...original.orderLinks].reverse(),
+  }
+}
+
 /** The lowest position of the names of a node, as `buildSnapshot` computes it. */
 function lowest(names: SnapshotName[], ref: NodeRef) {
   const own = names.filter((n) => n.owner.type === ref.type && n.owner.id === ref.id)
@@ -131,6 +148,8 @@ function handMade(parts: {
   names: SnapshotName[]
   claims?: SnapshotClaim[]
   events?: SnapshotEvent[]
+  periods?: SnapshotPeriod[]
+  orderLinks?: SnapshotOrderLink[]
 }): Snapshot {
   // The parse proves that the hand-made value is a real snapshot.
   return Snapshot.parse({
@@ -157,8 +176,8 @@ function handMade(parts: {
     })),
     claims: parts.claims ?? [],
     events: parts.events ?? [],
-    periods: [],
-    orderLinks: [],
+    periods: parts.periods ?? [],
+    orderLinks: parts.orderLinks ?? [],
     sources: [{ id: 'book', title: text('book'), kind: 'novel' }],
   })
 }
@@ -224,6 +243,55 @@ describe('selectVisible: spoilers', () => {
     })
     expect(ids(selectVisible(made, reader(0)).claims)).toEqual([])
     expect(ids(selectVisible(made, reader(1)).claims)).toEqual(['a-b'])
+  })
+
+  it('[SP-04] drops a visible claim whose `from` node is hidden', () => {
+    const made = handMade({
+      entities: ['a', 'b'],
+      names: [name('name-a', entity('a'), 0), name('name-b', entity('b'), 1)],
+      claims: [
+        claim('b-a', entity('b'), entity('a'), 0),
+        claim('fact-b', entity('b'), undefined, 0),
+      ],
+    })
+    expect(ids(selectVisible(made, reader(0)).claims)).toEqual([])
+    expect(ids(selectVisible(made, reader(1)).claims)).toEqual(['b-a', 'fact-b'])
+  })
+
+  it('[SP-18] drops a visible event that names a hidden participant', () => {
+    const made = handMade({
+      entities: ['a', 'b'],
+      names: [name('name-a', entity('a'), 0), name('name-b', entity('b'), 1)],
+      claims: [claim('fact-a', entity('a'), undefined, 0, { eventIds: ['ev-ab'] })],
+      events: [event('ev-ab', [entity('a'), entity('b')], 0)],
+    })
+    const early = selectVisible(made, reader(0))
+    expect(ids(early.events)).toEqual([])
+    expect(byId(early.claims, 'fact-a').eventIds).toEqual([])
+    const late = selectVisible(made, reader(1))
+    expect(ids(late.events)).toEqual(['ev-ab'])
+    expect(byId(late.claims, 'fact-a').eventIds).toEqual(['ev-ab'])
+  })
+
+  it('[SP-19] names the parent of a group only when the parent is a visible node', () => {
+    const made = handMade({
+      entities: ['a'],
+      groups: ['child', 'parent'],
+      names: [
+        name('name-a', entity('a'), 0),
+        name('name-child', group('child'), 0),
+        name('name-parent', group('parent'), 1),
+      ],
+    })
+    const linked = {
+      ...made,
+      groups: made.groups.map((g) => (g.id === 'child' ? { ...g, parentId: 'parent' } : g)),
+    }
+    expect(node(selectVisible(linked, reader(0)), group('child'))).not.toHaveProperty('parentId')
+    expect(node(selectVisible(linked, reader(1)), group('child'))).toHaveProperty(
+      'parentId',
+      'parent',
+    )
   })
 
   it('[SP-05] shows the truth of `belief-ding` as unknown at limit 1 and as false at limit 2', () => {
@@ -340,6 +408,37 @@ describe('selectVisible: knowledge', () => {
     expect(byId(visible.claims, 'claim-ended').private).toBe(false)
     expect(byId(visible.claims, 'claim-group-group').private).toBe(false)
   })
+
+  it('[KN-11] computes `private` from the "known by" entries the viewer may see', () => {
+    const made = handMade({
+      entities: ['a'],
+      names: [name('name-a', entity('a'), 0)],
+      claims: [
+        // `a` knows it from the start. It becomes common knowledge at `ev-told`.
+        claim('fact-mixed', entity('a'), undefined, 0, {
+          knownBy: [
+            { knower: entity('a'), appliesTo: [], ...proof },
+            { knower: { type: 'common' }, since: { kind: 'event', id: 'ev-told' }, appliesTo: [], ...proof },
+          ],
+        }),
+        // Its only entry is hidden at limit 0.
+        claim('fact-late', entity('a'), undefined, 0, {
+          knownBy: [{ knower: entity('a'), since: { kind: 'event', id: 'ev-told' }, appliesTo: [], ...proof }],
+        }),
+      ],
+      events: [event('ev-told', [entity('a')], 1)],
+    })
+    const early = selectVisible(made, reader(0))
+    // A hidden `common` entry must not show: the reader would learn what comes later.
+    expect(knowers(byId(early.claims, 'fact-mixed'))).toEqual(['a'])
+    expect(byId(early.claims, 'fact-mixed').private).toBe(true)
+    // No visible entry is the same as an empty list: "not recorded".
+    expect(knowers(byId(early.claims, 'fact-late'))).toEqual([])
+    expect(byId(early.claims, 'fact-late').private).toBe(false)
+    const late = selectVisible(made, reader(1))
+    expect(byId(late.claims, 'fact-mixed').private).toBe(false)
+    expect(byId(late.claims, 'fact-late').private).toBe(true)
+  })
 })
 
 describe('selectVisible: names', () => {
@@ -415,6 +514,31 @@ describe('selectVisible: names', () => {
     expect(byId(a.names, 'name-y').ended).toBe(true)
     expect(byId(a.names, 'name-x').ended).toBe(false)
   })
+
+  it('[NM-11] picks the main name that is learned later when two have not ended', () => {
+    const made = handMade({
+      entities: ['a'],
+      // The ids are chosen so that the id order alone would pick the wrong name.
+      names: [name('name-z', entity('a'), 0), name('name-b', entity('a'), 1)],
+    })
+    expect(node(selectVisible(made, reader(0)), entity('a')).name['zh-TW']).toBe('name-z')
+    expect(node(selectVisible(made, reader(1)), entity('a')).name['zh-TW']).toBe('name-b')
+  })
+
+  it('[NM-11] picks the main name with the higher id when two are learned at the same step', () => {
+    const made = handMade({
+      entities: ['a', 'c'],
+      names: [
+        name('name-a1', entity('a'), 0),
+        name('name-a2', entity('a'), 0),
+        name('name-c2', entity('c'), 1),
+        name('name-c1', entity('c'), 1),
+      ],
+    })
+    const visible = selectVisible(made, reader(2))
+    expect(node(visible, entity('a')).name['zh-TW']).toBe('name-a2')
+    expect(node(visible, entity('c')).name['zh-TW']).toBe('name-c2')
+  })
 })
 
 describe('selectVisible: time', () => {
@@ -448,6 +572,36 @@ describe('selectVisible: time', () => {
       claims: [claim('fact-a', entity('a'), undefined, 0, { happensUntil: dateBound(0) })],
     })
     expect(byId(selectVisible(made, reader(0)).claims, 'fact-a').ended).toBe(true)
+  })
+
+  it('[TM-14] uses the own "reader learns at" of a bound that is a period', () => {
+    const period = (position: number): SnapshotTimeRef => ({
+      kind: 'period',
+      id: 'period-1',
+      learnAt: learned(position),
+    })
+    const made = handMade({
+      entities: ['a'],
+      names: [name('name-a', entity('a'), 0), name('name-old', entity('a'), 0, { usedUntil: period(1) })],
+      claims: [
+        claim('fact-a', entity('a'), undefined, 0, {
+          happensFrom: period(1),
+          happensUntil: period(2),
+          knownBy: [{ knower: entity('a'), since: period(1), appliesTo: [], ...proof }],
+        }),
+      ],
+      periods: [{ id: 'period-1', name: text('period-1') }],
+    })
+    const at0 = selectVisible(made, reader(0))
+    expect(byId(at0.claims, 'fact-a').happensFrom).toBeUndefined()
+    expect(byId(at0.claims, 'fact-a').knownBy).toEqual([])
+    expect(byId(node(at0, entity('a')).names, 'name-old').ended).toBe(false)
+    const at1 = selectVisible(made, reader(1))
+    expect(byId(at1.claims, 'fact-a').happensFrom).toEqual(period(1))
+    expect(byId(at1.claims, 'fact-a').ended).toBe(false)
+    expect(knowers(byId(at1.claims, 'fact-a'))).toEqual(['a'])
+    expect(byId(node(at1, entity('a')).names, 'name-old').ended).toBe(true)
+    expect(byId(selectVisible(made, reader(2)).claims, 'fact-a').ended).toBe(true)
   })
 })
 
@@ -484,7 +638,7 @@ describe('selectVisible: versions', () => {
     )
     const inNovel = byId(selectVisible(changed, novel('all')).claims, 'fact-bing')
     expect(knowers(inNovel)).toEqual(['ding'])
-    // `private` still comes from the full list.
+    // The visible entry is an entity, so the claim is still private.
     expect(inNovel.private).toBe(true)
     const inComic = byId(selectVisible(changed, comic('all')).claims, 'fact-bing')
     expect(knowers(inComic)).toEqual(['jia', 'ding'])
@@ -501,27 +655,68 @@ describe('selectVisible: versions', () => {
 })
 
 describe('selectVisible: output', () => {
-  it('[LY-07] gives deep equal results when it is called twice', () => {
+  /** A `Visible` value with the order of its map written out, so a test can compare it. */
+  const inOrder = (visible: Visible) => ({ ...visible, membership: [...visible.membership] })
+
+  it('[LY-07] gives the same result when the lists of the snapshot are in another order', () => {
     const limits: Viewer['limit'][] = [0, 1, 2, 3, 'all']
     for (const limit of limits) {
-      expect(selectVisible(snapshot, novel(limit))).toEqual(selectVisible(snapshot, novel(limit)))
+      expect(inOrder(selectVisible(reversed(snapshot), novel(limit)))).toEqual(
+        inOrder(selectVisible(snapshot, novel(limit))),
+      )
     }
-    expect(selectVisible(snapshot, comic('all'))).toEqual(selectVisible(snapshot, comic('all')))
+    expect(inOrder(selectVisible(reversed(snapshot), comic('all')))).toEqual(
+      inOrder(selectVisible(snapshot, comic('all'))),
+    )
   })
 
-  it('sorts every list by id and does not change the snapshot', () => {
+  it('[LY-07] sorts every list by id and does not change the snapshot', () => {
     const before = structuredClone(snapshot)
     const visible = at('all')
     const sorted = (list: string[]) => [...list].sort()
     expect(ids(visible.claims)).toEqual(sorted(ids(visible.claims)))
     expect(ids(visible.events)).toEqual(sorted(ids(visible.events)))
-    expect(ids(visible.orderLinks)).toEqual(sorted(ids(visible.orderLinks)))
     const keys = visible.nodes.map((n) => `${n.type}:${n.id}`)
     expect(keys).toEqual(sorted(keys))
+    const members = [...visible.membership.keys()]
+    expect(members).toEqual(sorted(members))
     expect(snapshot).toEqual(before)
   })
 
-  it('lists the groups of an entity in the order it joined them, then by group id', () => {
+  it('[LY-07] sorts the order links by id', () => {
+    const link = (id: string): SnapshotOrderLink => ({
+      id,
+      a: 'ev-1',
+      relation: 'before',
+      b: 'ev-2',
+      timeBasis: 'stated',
+      appliesTo: [],
+      ...proof,
+    })
+    const made = handMade({
+      entities: ['a'],
+      names: [name('name-a', entity('a'), 0)],
+      events: [event('ev-1', [entity('a')], 0), event('ev-2', [entity('a')], 0)],
+      orderLinks: [link('order-c'), link('order-a'), link('order-b')],
+    })
+    expect(ids(selectVisible(made, reader(0)).orderLinks)).toEqual(['order-a', 'order-b', 'order-c'])
+  })
+
+  it('[LY-07] sorts the membership map by entity id', () => {
+    const made = handMade({
+      entities: ['a', 'z'],
+      groups: ['g'],
+      names: [name('name-a', entity('a'), 0), name('name-z', entity('z'), 0), name('name-g', group('g'), 0)],
+      // The claim ids are in the opposite order of the entity ids.
+      claims: [
+        claim('m-1', entity('z'), group('g'), 0, membership),
+        claim('m-2', entity('a'), group('g'), 0, membership),
+      ],
+    })
+    expect([...selectVisible(made, reader(0)).membership.keys()]).toEqual(['a', 'z'])
+  })
+
+  it('[GR-17] lists the groups of an entity in the order it joined them, then by group id', () => {
     // Both memberships of `yi` are learned at `p1v1`. So the group id decides.
     expect(at(0).membership.get('yi')).toEqual(['house-a', 'shop'])
     const made = handMade({
@@ -536,28 +731,7 @@ describe('selectVisible: output', () => {
     expect(selectVisible(made, reader(1)).membership.get('a')).toEqual(['g2', 'g1'])
   })
 
-  it('names the parent of a group only when the parent is a visible node', () => {
-    const made = handMade({
-      entities: ['a'],
-      groups: ['child', 'parent'],
-      names: [
-        name('name-a', entity('a'), 0),
-        name('name-child', group('child'), 0),
-        name('name-parent', group('parent'), 1),
-      ],
-    })
-    const linked = {
-      ...made,
-      groups: made.groups.map((g) => (g.id === 'child' ? { ...g, parentId: 'parent' } : g)),
-    }
-    expect(node(selectVisible(linked, reader(0)), group('child'))).not.toHaveProperty('parentId')
-    expect(node(selectVisible(linked, reader(1)), group('child'))).toHaveProperty(
-      'parentId',
-      'parent',
-    )
-  })
-
-  it('gives nothing for a version that the snapshot does not have', () => {
+  it('[VR-23] gives nothing for a version that the snapshot does not have', () => {
     const visible = selectVisible(snapshot, { versionId: 'no-such-version', limit: 'all' })
     expect(visible.nodes).toEqual([])
     expect(visible.claims).toEqual([])

@@ -110,7 +110,7 @@ describe('computeLevels: an entity as the anchor', () => {
     expect(entities(0, node(entity('bing')), 1)).toEqual({ bing: 0, yi: 1, ding: 1 })
   })
 
-  it('does not use a claim between an entity and a group as a tie', () => {
+  it('[GR-15] does not use a claim between an entity and a group as a tie', () => {
     const visible = at(0)
     const template = visible.claims.find((c) => c.id === 'claim-mask-jia')
     if (!template) throw new Error('there is no claim "claim-mask-jia"')
@@ -172,7 +172,7 @@ describe('computeLevels: a pair as the anchor', () => {
     expect(levels.get('group:temple')).toBe(0)
   })
 
-  it('gives level 0 to the entity, the group and its members for a mixed pair', () => {
+  it('[LY-26] gives level 0 to the entity, the group and its members for a mixed pair', () => {
     const anchor = pair(entity('ding'), group('shop'))
     const levels = computeLevels(at(0), anchor, 1)
     expect(only(levels, 'entity')).toEqual({ ding: 0, yi: 0, bing: 0, jia: 1, wu: 1 })
@@ -180,7 +180,7 @@ describe('computeLevels: a pair as the anchor', () => {
     expect(computeLevels(at(0), pair(group('shop'), entity('ding')), 1)).toEqual(levels)
   })
 
-  it('gives an empty result when one node of the pair is not visible', () => {
+  it('[LY-27] gives an empty result when one node of the pair is not visible', () => {
     expect(computeLevels(at(0), pair(entity('jia'), entity('geng')), 1).size).toBe(0)
     expect(computeLevels(at(0), pair(entity('geng'), entity('jia')), 1).size).toBe(0)
     expect(computeLevels(at(0), pair(group('shop'), group('no-such-group')), 1).size).toBe(0)
@@ -202,13 +202,13 @@ describe('computeLevels: a group as the anchor', () => {
     expect(levels.get('group:shop')).toBe(0)
   })
 
-  it('keeps an anchor group that has no member', () => {
+  it('[GR-16] keeps an anchor group that has no member', () => {
     // At limit 0 nobody is in `temple`.
     const levels = computeLevels(at(0), node(group('temple')), 'all')
     expect([...levels]).toEqual([['group:temple', 0]])
   })
 
-  it('gives every other group the lowest level of its members in the result', () => {
+  it('[GR-05] gives every other group the lowest level of its members in the result', () => {
     expect(groups('all', node(group('temple')), 1)).toEqual({
       temple: 0,
       shop: 1,
@@ -219,9 +219,20 @@ describe('computeLevels: a group as the anchor', () => {
 })
 
 describe('computeLevels: output', () => {
-  it('gives deep equal results, in the same order, when it is called twice', () => {
-    const first = [...computeLevels(at('all'), jia, 'all')]
-    const second = [...computeLevels(at('all'), jia, 'all')]
-    expect(second).toEqual(first)
+  it('[LY-07] gives the same levels, with sorted keys, when the input is in another order', () => {
+    const visible = at('all')
+    const shuffled: Visible = {
+      ...visible,
+      nodes: [...visible.nodes].reverse(),
+      claims: [...visible.claims].reverse(),
+      membership: new Map([...visible.membership].reverse()),
+    }
+    for (const anchor of [jia, pair(group('shop'), group('guild')), node(group('temple'))]) {
+      const levels = [...computeLevels(visible, anchor, 'all')]
+      expect([...computeLevels(shuffled, anchor, 'all')]).toEqual(levels)
+      const keys = levels.map(([key]) => key)
+      expect(keys.length).toBeGreaterThan(5)
+      expect(keys).toEqual([...keys].sort())
+    }
   })
 })
