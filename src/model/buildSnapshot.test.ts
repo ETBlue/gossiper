@@ -249,7 +249,7 @@ describe('buildSnapshot: the truth of a belief and time bounds', () => {
   it('[VR-18] gives null for a truth in a version that the belief does not apply to', () => {
     const d = draft({
       versions: threeVolumes(),
-      claims: [belief('c1', { appliesTo: ['ln'], truthLearnAt: { ln: 'p2v1', manga: 'm5' } })],
+      claims: [belief('c1', { appliesTo: ['ln'], truthLearnAt: { ln: 'p2v1' } })],
     })
     expect(byId(buildSnapshot(d, now).claims, 'c1').truthLearnAt).toEqual({ ln: 2, manga: null })
   })

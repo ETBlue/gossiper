@@ -590,6 +590,55 @@ describe('checkDraft', () => {
     expect(problems).toEqual([])
   })
 
+  it('[VR-19] flags a stepTable key that is not a step of its own version', () => {
+    const problems = problemsAfter((d) => {
+      byId(d.versions, 'manga').stepTable = { m1: 'p1v1', m2: 'p1v2', m9: 'p1v2' }
+    })
+    expect(short(problems)).toEqual([{ code: 'unknown-step', recordId: 'manga' }])
+    expect(problems[0]?.message).toContain('"m9"')
+  })
+
+  it('[VR-19] flags a stepTable key that is a step of the reference version only', () => {
+    const problems = problemsAfter((d) => {
+      byId(d.versions, 'manga').stepTable = { m1: 'p1v1', m2: 'p1v2', p1v1: 'p1v1' }
+    })
+    expect(short(problems)).toEqual([{ code: 'unknown-step', recordId: 'manga' }])
+  })
+
+  it('[VR-20] flags a learnAt value for a version that is not in appliesTo', () => {
+    const problems = problemsAfter((d) => {
+      const claim = byId(d.claims, 'c-rel')
+      claim.appliesTo = ['ln']
+      claim.learnAt = { ln: 'p1v1', manga: 'm2' }
+    })
+    expect(short(problems)).toEqual([{ code: 'learn-at-not-applied', recordId: 'c-rel' }])
+    expect(problems[0]?.message).toContain('"manga"')
+  })
+
+  it('[VR-20] flags the same for truthLearnAt and for the learnAt of a time bound', () => {
+    const problems = problemsAfter((d) => {
+      const belief = byId(d.claims, 'c-belief')
+      belief.appliesTo = ['ln']
+      belief.truthLearnAt = { ln: 'p1v2', manga: 'm2' }
+      belief.happensUntil = {
+        kind: 'date',
+        date: { earliest: 10, latest: 20, precision: 'year' },
+        learnAt: { manga: 'm2' },
+      }
+    })
+    expect(short(problems)).toEqual([
+      { code: 'learn-at-not-applied', recordId: 'c-belief' },
+      { code: 'learn-at-not-applied', recordId: 'c-belief' },
+    ])
+  })
+
+  it('[VR-20] accepts a learnAt value for every version when appliesTo is empty', () => {
+    const problems = problemsAfter((d) => {
+      byId(d.claims, 'c-rel').learnAt = { ln: 'p1v1', manga: 'm2' }
+    })
+    expect(problems).toEqual([])
+  })
+
   it('[VR-09] accepts a default version that is not the reference version', () => {
     const problems = problemsAfter((d) => {
       byId(d.versions, 'ln').isDefault = false

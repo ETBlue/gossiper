@@ -264,10 +264,49 @@ function checkSteps(draft: DraftUniverse, index: Index): DraftProblem[] {
   }
   for (const link of draft.orderLinks) needSourceSteps(link.id, 'sources', link.sources)
   for (const version of draft.versions) {
-    if (version === index.reference) continue
     for (const [stepId, referenceStepId] of Object.entries(version.stepTable ?? {})) {
-      needReferenceStep(version.id, `stepTable.${stepId}`, referenceStepId)
+      // A key must be a step of the version that holds the table.
+      if (!hasStep(version, stepId)) {
+        problems.push({
+          code: 'unknown-step',
+          recordId: version.id,
+          message: `the stepTable of version "${version.id}" has the key "${stepId}", which is not a step of that version`,
+        })
+      }
+      if (version !== index.reference) {
+        needReferenceStep(version.id, `stepTable.${stepId}`, referenceStepId)
+      }
     }
+  }
+  return problems
+}
+
+/**
+ * Flags a learnAt value for a version that the record is not in.
+ * An empty appliesTo means all versions, so it is never flagged.
+ */
+function checkLearnAtApplies(draft: DraftUniverse, index: Index): DraftProblem[] {
+  const problems: DraftProblem[] = []
+  const check = (record: Placed, field: string, learnAt: LearnAt) => {
+    for (const versionId of Object.keys(learnAt)) {
+      // A version that does not exist is an "unknown-ref" problem.
+      if (index.versions.has(versionId) && !appliesToVersion(record, versionId)) {
+        problems.push({
+          code: 'learn-at-not-applied',
+          recordId: record.id,
+          message: `${field} of "${record.id}" has a value for version "${versionId}", but its appliesTo does not name "${versionId}"`,
+        })
+      }
+    }
+  }
+  for (const record of index.placed) {
+    check(record, 'learnAt', record.learnAt)
+    for (const [field, bound] of timeBounds(record)) {
+      if (bound.kind !== 'event' && bound.learnAt) check(record, `${field}.learnAt`, bound.learnAt)
+    }
+  }
+  for (const claim of draft.claims) {
+    if (claim.truthLearnAt) check(claim, 'truthLearnAt', claim.truthLearnAt)
   }
   return problems
 }
@@ -411,6 +450,7 @@ export function checkDraft(draft: DraftUniverse): DraftProblem[] {
     ...checkRefs(draft, index),
     ...checkSteps(draft, index),
     ...checkLearnAt(index),
+    ...checkLearnAtApplies(draft, index),
     ...checkStepTables(draft, index),
     ...checkMainNames(draft),
     ...checkClaimShapes(draft),

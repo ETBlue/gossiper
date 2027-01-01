@@ -570,6 +570,8 @@ export function checkDraft(draft: DraftUniverse): DraftProblem[]
   | `DC-08` | `unknown-step` | A value of `learnAt`, of `truthLearnAt`, or of a time bound's `learnAt` is not a step id of that version. Or a `stepTable` value, or a `stepId` of a source reference, is not a step id of the reference version. |
   | `VR-10` | `no-reference-learn-at` | A `learnAt` has no value for the reference version, and the record applies to the reference version (its `appliesTo` is empty or holds the reference version) |
   | `VR-17` | `no-learn-at` | A record does not apply to the reference version, and its `learnAt` has no value for a version that it applies to. The problem is given once per missing version. |
+  | `VR-19` | `unknown-step` | A `stepTable` key is not a step id of the version that holds the table. Added during PR B. |
+  | `VR-20` | `learn-at-not-applied` | A `learnAt`, a `truthLearnAt` or a time bound's `learnAt` has a value for a version that is not in the record's non-empty `appliesTo`. Added during PR B. |
   | `VR-11` | `step-table-gap` | A step of a version that is not the reference has no `stepTable` entry. Every such step is flagged, one problem per step. It does not matter whether a record needs it. |
   | `DC-09` | `no-main-name` | An entity or a group has no name of kind `main`. This also covers an entity or a group with no name at all. `buildSnapshot` needs at least one name to compute `learnAt`. |
   | `GR-07` | `membership-shape` | A claim of kind `membership` is not entity -> group |
