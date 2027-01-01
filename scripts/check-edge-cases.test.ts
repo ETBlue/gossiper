@@ -121,6 +121,80 @@ describe('findTestIds', () => {
   })
 })
 
+describe('tests that do not count', () => {
+  const lines = (...text: string[]): TestFile => ({ path: 'src/s.test.ts', text: text.join('\n') })
+
+  it.each([
+    ["it.skip('[SP-01] a', () => {})"],
+    ["test.skip('[SP-01] a', () => {})"],
+    ["it.todo('[SP-01] a')"],
+    ["test.todo('[SP-01] a')"],
+    ["  it.skip(\n    '[SP-01] a',\n    () => {},\n  )"],
+    ["// it('[SP-01] a', () => {})"],
+    ["    //   ['[SP-01] a'],"],
+  ])('findTestIds skips %s', (text) => {
+    expect(findTestIds([lines(text)])).toEqual([])
+  })
+
+  it('findTestIds still finds a test next to a skipped test and a comment', () => {
+    const file = lines(
+      "it.skip('[SP-01] a', () => {})",
+      "// it('[SP-02] b', () => {})",
+      "it('[SP-03] c', () => {}) // see '[SP-04] d'",
+      "test('[SP-05] e', () => {})",
+    )
+    expect(findTestIds([file]).map((found) => found.id)).toEqual(['SP-03', 'SP-04', 'SP-05'])
+  })
+
+  it('checkEdgeCases gives no-test for a tested case whose only test is skipped', () => {
+    const file = lines("it.skip('[SP-01] hides an entity', () => {})")
+    expect(checkEdgeCases(twoCases, [file])).toEqual([
+      { code: 'no-test', id: 'SP-01', where: 'docs/edge-cases.md' },
+    ])
+  })
+
+  it('writeTested does not set tested for a skipped test', () => {
+    const before = table(['SP-01', 'planned: PR C'])
+    expect(writeTested(before, [lines("it.todo('[SP-01] hides an entity')")])).toBe(before)
+  })
+})
+
+describe('checkEdgeCases: bad rows and bad IDs', () => {
+  it('gives bad-row for a case row with fewer than 5 cells', () => {
+    const markdown = [...header, '| `SP-01` | a case | given | tested |', ''].join('\n')
+    expect(readCases(markdown)).toEqual([])
+    expect(checkEdgeCases(markdown, [])).toEqual([
+      { code: 'bad-row', id: 'SP-01', where: 'docs/edge-cases.md' },
+    ])
+  })
+
+  it('gives bad-row and not unknown-id when a test carries the ID of a short row', () => {
+    const markdown = [...header, '| `SP-01` | a case | given | tested |', ''].join('\n')
+    expect(checkEdgeCases(markdown, [sp01])).toEqual([
+      { code: 'bad-row', id: 'SP-01', where: 'docs/edge-cases.md' },
+    ])
+  })
+
+  it.each([['SP-001'], ['SP-1'], ['sp-01'], ['SP01'], ['SPX-01'], ['SP_01']])(
+    'gives bad-id for the title ID [%s], which looks like a case ID but is not one',
+    (id) => {
+      const files = [sp01, testFile('src/bad.test.ts', `[${id}] does something`)]
+      expect(checkEdgeCases(twoCases, files)).toEqual([
+        { code: 'bad-id', id, where: 'src/bad.test.ts' },
+      ])
+    },
+  )
+
+  it('gives no bad-id for other text in square brackets, or for a skipped test', () => {
+    const files = [
+      sp01,
+      testFile('src/ok.test.ts', '[0] first item', '[a] b', '[draft] parses', '[WIP] later'),
+      { path: 'src/skip.test.ts', text: "it.skip('[SP-001] a', () => {})" },
+    ]
+    expect(checkEdgeCases(twoCases, files)).toEqual([])
+  })
+})
+
 describe('readCases', () => {
   it('reads the ID and the status of every case row', () => {
     expect(readCases(twoCases)).toEqual([

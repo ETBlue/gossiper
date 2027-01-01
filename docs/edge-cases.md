@@ -30,7 +30,8 @@ A case that cannot have a test yet still gets a row, with one of the other statu
 
 1. Run `pnpm check:cases`. It fails with a list when a test has an ID that is not
    `tested` in this file, when a case with status `tested` has no test, or when a test
-   uses an ID that is not in this file.
+   uses an ID that is not in this file. A skipped test (`it.skip`, `it.todo`) and a `//`
+   comment line do not count as a test.
 2. Run `pnpm test`. Every `tested` case is checked by code.
 3. Read the cases with status `rule only`. Check each one by hand against the running app.
 4. For a change to a rule in the design: find the cases of that rule here, and change the

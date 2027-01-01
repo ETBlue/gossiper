@@ -14,7 +14,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 export type CaseRow = { id: string; status: string }
 export type TestFile = { path: string; text: string }
 export type CaseProblem = {
-  code: 'no-test' | 'not-marked' | 'unknown-id' | 'duplicate-id'
+  code: 'no-test' | 'not-marked' | 'unknown-id' | 'duplicate-id' | 'bad-row' | 'bad-id'
   id: string
   where: string
 }
@@ -22,8 +22,15 @@ export type CaseProblem = {
 const CASES_FILE = 'docs/edge-cases.md'
 /** The first cell of a case row: a case ID in backticks and nothing else. */
 const ID_CELL = /^`([A-Z]{2}-\d{2})`$/
-/** A quote mark, then a case ID in square brackets. */
-const TEST_ID = /['"`]\[([A-Z]{2}-\d{2})\]/g
+/** A case ID and nothing else. */
+const CASE_ID = /^[A-Z]{2}-\d{2}$/
+/**
+ * A quote mark, then square brackets around text that is a case ID or looks like one:
+ * 1 to 4 letters, then a dash, an underscore or nothing, then 1 to 4 digits.
+ */
+const TITLE_ID = /['"`]\[([A-Za-z]{1,4}[-_]?\d{1,4})\]/g
+/** The start of a test that does not run. The title string comes right after it. */
+const NOT_RUN = /\b(?:it|test)\.(?:skip|todo)\(\s*$/
 /** The status is the fifth cell. */
 const STATUS_CELL = 4
 
@@ -81,20 +88,64 @@ export function readCases(markdown: string): CaseRow[] {
   return findRows(markdown.split('\n')).map(({ id, status }) => ({ id, status }))
 }
 
-/** Finds every string in a test file that starts with a case ID in square brackets. */
-export function findTestIds(files: TestFile[]): { id: string; path: string }[] {
+/**
+ * Every title ID of the test files that counts, valid or not.
+ *
+ * A title does not count when:
+ * - it is the first argument of `it.skip(`, `test.skip(`, `it.todo(` or `test.todo(`,
+ * - its line starts with `//`.
+ *
+ * Still counted, because this reads text and does not parse the code:
+ * - a title inside a block comment,
+ * - a title inside a `describe.skip` block, and a row of `it.skip.each` or `it.each` that
+ *   is skipped in another way,
+ * - a plain string that starts with `[ID]` and is not a test title.
+ */
+function findTitleIds(files: TestFile[]): { id: string; path: string }[] {
   const found: { id: string; path: string }[] = []
   for (const file of files) {
-    for (const match of file.text.matchAll(TEST_ID)) {
-      if (match[1] !== undefined) found.push({ id: match[1], path: file.path })
+    for (const match of file.text.matchAll(TITLE_ID)) {
+      const id = match[1]
+      if (id === undefined) continue
+      const before = file.text.slice(0, match.index)
+      const line = before.slice(before.lastIndexOf('\n') + 1)
+      if (line.trimStart().startsWith('//') || NOT_RUN.test(before)) continue
+      found.push({ id, path: file.path })
     }
   }
   return found
 }
 
 /**
+ * Finds every string in a test file that starts with a case ID in square brackets.
+ * A skipped test and a `//` comment line do not count. See `findTitleIds`.
+ */
+export function findTestIds(files: TestFile[]): { id: string; path: string }[] {
+  return findTitleIds(files).filter((found) => CASE_ID.test(found.id))
+}
+
+/** Finds every title ID that looks like a case ID but is not one, such as `[SP-001]`. */
+function findBadIds(files: TestFile[]): { id: string; path: string }[] {
+  return findTitleIds(files).filter((found) => !CASE_ID.test(found.id))
+}
+
+/** The IDs of the case rows that have fewer than 5 cells. Such a row has no status. */
+function findShortRows(markdown: string): string[] {
+  const ids: string[] = []
+  for (const line of markdown.split('\n')) {
+    const cells = splitCells(line)
+    const first = cells[0]
+    if (!first || cells.length > STATUS_CELL) continue
+    const id = ID_CELL.exec(line.slice(first.start, first.end).trim())?.[1]
+    if (id !== undefined) ids.push(id)
+  }
+  return ids
+}
+
+/**
  * Compares the cases of the file with the IDs that the tests carry.
  * It gives one problem per ID and code. No problem means the two are in step.
+ * `bad-row`: a case row with fewer than 5 cells. `bad-id`: a title ID such as `[SP-001]`.
  */
 export function checkEdgeCases(markdown: string, files: TestFile[]): CaseProblem[] {
   const cases = readCases(markdown)
@@ -107,6 +158,13 @@ export function checkEdgeCases(markdown: string, files: TestFile[]): CaseProblem
     else statusOf.set(row.id, row.status)
   }
   for (const id of duplicates) problems.push({ code: 'duplicate-id', id, where: CASES_FILE })
+  const shortRows = new Set(findShortRows(markdown))
+  for (const id of shortRows) problems.push({ code: 'bad-row', id, where: CASES_FILE })
+  const badIds = new Map<string, string>()
+  for (const { id, path: filePath } of findBadIds(files)) {
+    if (!badIds.has(id)) badIds.set(id, filePath)
+  }
+  for (const [id, where] of badIds) problems.push({ code: 'bad-id', id, where })
 
   // The first test file that carries each ID.
   const firstPath = new Map<string, string>()
@@ -115,6 +173,8 @@ export function checkEdgeCases(markdown: string, files: TestFile[]): CaseProblem
   }
   for (const [id, where] of firstPath) {
     const status = statusOf.get(id)
+    // A short row is already reported as "bad-row".
+    if (status === undefined && shortRows.has(id)) continue
     if (status === undefined) problems.push({ code: 'unknown-id', id, where })
     else if (status !== 'tested') problems.push({ code: 'not-marked', id, where })
   }

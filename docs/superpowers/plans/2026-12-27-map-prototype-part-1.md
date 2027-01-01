@@ -915,6 +915,12 @@ Rules:
    - `no-test`: a case has status `tested` and no test carries its ID.
    - `unknown-id`: a test carries an ID that is not in the file.
    - `duplicate-id`: two rows of the file have the same ID.
+   - `bad-row`: a row whose first cell is a case ID has fewer than 5 cells. Added during PR B.
+   - `bad-id`: a test title starts with an ID that looks like a case ID but is not one,
+     for example `[SP-001]`. Added during PR B.
+
+   A title does not count when it is the first argument of `it.skip(`, `test.skip(`,
+   `it.todo(` or `test.todo(`, or when its line starts with `//`. Added during PR B.
 6. A case with any other status needs no test.
 7. The script prints one line per problem, then a summary line:
    `<n> cases, <n> tested, <n> problems`. It exits 1 when there is a problem.
