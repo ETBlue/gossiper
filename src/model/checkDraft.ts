@@ -1,0 +1,420 @@
+import type {
+  Claim,
+  DraftUniverse,
+  Event,
+  Knowledge,
+  LearnAt,
+  Name,
+  NodeRef,
+  SourceRef,
+  TimeRef,
+  Version,
+} from './draft'
+
+export type DraftProblem = { code: string; recordId: string; message: string }
+
+/** A record that has its own learnAt: a name, a claim or an event. */
+type Placed = Name | Claim | Event
+
+type RecordKind =
+  | 'version'
+  | 'entity'
+  | 'name'
+  | 'group'
+  | 'claim'
+  | 'event'
+  | 'period'
+  | 'orderLink'
+  | 'source'
+
+/** What the checks look up. It is built once. */
+type Index = {
+  /** Id -> the kinds of the records that have this id. More than one kind is a duplicate. */
+  kinds: Map<string, RecordKind[]>
+  versions: Map<string, Version>
+  /** The one reference version. Undefined when there is none, or more than one. */
+  reference: Version | undefined
+  placed: Placed[]
+}
+
+function buildIndex(draft: DraftUniverse): Index {
+  const kinds = new Map<string, RecordKind[]>()
+  const add = (kind: RecordKind, records: { id: string }[]) => {
+    for (const record of records) {
+      kinds.set(record.id, [...(kinds.get(record.id) ?? []), kind])
+    }
+  }
+  add('version', draft.versions)
+  add('entity', draft.entities)
+  add('name', draft.names)
+  add('group', draft.groups)
+  add('claim', draft.claims)
+  add('event', draft.events)
+  add('period', draft.periods)
+  add('orderLink', draft.orderLinks)
+  add('source', draft.sources)
+
+  const references = draft.versions.filter((v) => v.isReference)
+  return {
+    kinds,
+    versions: new Map(draft.versions.map((v) => [v.id, v])),
+    reference: references.length === 1 ? references[0] : undefined,
+    placed: [...draft.names, ...draft.claims, ...draft.events],
+  }
+}
+
+function has(index: Index, kind: RecordKind, id: string): boolean {
+  return index.kinds.get(id)?.includes(kind) ?? false
+}
+
+/** The time bounds of a record, each with the name of its field. */
+function timeBounds(record: Placed): [string, TimeRef][] {
+  const bounds: [string, TimeRef | undefined][] = []
+  if ('usedFrom' in record || 'usedUntil' in record) {
+    bounds.push(['usedFrom', record.usedFrom], ['usedUntil', record.usedUntil])
+  }
+  if ('happensFrom' in record || 'happensUntil' in record) {
+    bounds.push(['happensFrom', record.happensFrom], ['happensUntil', record.happensUntil])
+  }
+  record.knownBy.forEach((entry, i) => bounds.push([`knownBy[${i}].since`, entry.since]))
+  return bounds.flatMap(([field, bound]) => (bound ? [[field, bound]] : []))
+}
+
+/** True when the record is in this version. An empty appliesTo means all versions. */
+function appliesToVersion(record: { appliesTo: string[] }, versionId: string): boolean {
+  return record.appliesTo.length === 0 || record.appliesTo.includes(versionId)
+}
+
+function checkDuplicateIds(draft: DraftUniverse, index: Index): DraftProblem[] {
+  const problems: DraftProblem[] = []
+  for (const [id, kinds] of index.kinds) {
+    if (kinds.length > 1) {
+      problems.push({
+        code: 'duplicate-id',
+        recordId: id,
+        message: `the id "${id}" is used by ${kinds.length} records: ${kinds.join(', ')}`,
+      })
+    }
+  }
+  // Step ids must differ inside one version. Two versions may use the same step id.
+  for (const version of draft.versions) {
+    const seen = new Set<string>()
+    const reported = new Set<string>()
+    for (const step of version.steps) {
+      if (seen.has(step.id) && !reported.has(step.id)) {
+        reported.add(step.id)
+        problems.push({
+          code: 'duplicate-id',
+          recordId: step.id,
+          message: `version "${version.id}" has more than one step with the id "${step.id}"`,
+        })
+      }
+      seen.add(step.id)
+    }
+  }
+  return problems
+}
+
+function checkVersionRoles(draft: DraftUniverse): DraftProblem[] {
+  const problems: DraftProblem[] = []
+  const references = draft.versions.filter((v) => v.isReference).length
+  if (references !== 1) {
+    problems.push({
+      code: 'no-reference-version',
+      recordId: draft.id,
+      message: `exactly one version must have isReference: true, but ${references} have it`,
+    })
+  }
+  const defaults = draft.versions.filter((v) => v.isDefault).length
+  if (defaults !== 1) {
+    problems.push({
+      code: 'no-default-version',
+      recordId: draft.id,
+      message: `exactly one version must have isDefault: true, but ${defaults} have it`,
+    })
+  }
+  return problems
+}
+
+function checkRefs(draft: DraftUniverse, index: Index): DraftProblem[] {
+  const problems: DraftProblem[] = []
+  const need = (recordId: string, field: string, kind: RecordKind, id: string) => {
+    if (!has(index, kind, id)) {
+      problems.push({
+        code: 'unknown-ref',
+        recordId,
+        message: `${field} of "${recordId}" points to the ${kind} "${id}", which does not exist`,
+      })
+    }
+  }
+  const needNode = (recordId: string, field: string, ref: NodeRef) =>
+    need(recordId, field, ref.type, ref.id)
+  const needSources = (recordId: string, field: string, sources: SourceRef[]) => {
+    for (const ref of sources) need(recordId, `${field}.sourceId`, 'source', ref.sourceId)
+  }
+  const needVersions = (recordId: string, field: string, versionIds: string[]) => {
+    for (const id of versionIds) need(recordId, field, 'version', id)
+  }
+  const needBound = (recordId: string, field: string, bound: TimeRef) => {
+    if (bound.kind === 'event') need(recordId, field, 'event', bound.id)
+    if (bound.kind === 'period') need(recordId, field, 'period', bound.id)
+    if (bound.kind !== 'event' && bound.learnAt) {
+      needVersions(recordId, `${field}.learnAt`, Object.keys(bound.learnAt))
+    }
+  }
+  const needKnowledge = (recordId: string, knownBy: Knowledge[]) => {
+    knownBy.forEach((entry, i) => {
+      const field = `knownBy[${i}]`
+      if (entry.knower.type !== 'common') {
+        need(recordId, `${field}.knower`, entry.knower.type, entry.knower.id)
+      }
+      needSources(recordId, `${field}.sources`, entry.sources ?? [])
+      needVersions(recordId, `${field}.appliesTo`, entry.appliesTo)
+    })
+  }
+
+  need(draft.id, 'defaultAnchor', 'entity', draft.defaultAnchor)
+
+  for (const record of index.placed) {
+    needSources(record.id, 'sources', record.sources)
+    needVersions(record.id, 'appliesTo', record.appliesTo)
+    needVersions(record.id, 'learnAt', Object.keys(record.learnAt))
+    needKnowledge(record.id, record.knownBy)
+    for (const [field, bound] of timeBounds(record)) needBound(record.id, field, bound)
+  }
+  for (const name of draft.names) needNode(name.id, 'owner', name.owner)
+  for (const claim of draft.claims) {
+    needNode(claim.id, 'from', claim.from)
+    if (claim.to) needNode(claim.id, 'to', claim.to)
+    for (const eventId of claim.eventIds) need(claim.id, 'eventIds', 'event', eventId)
+    if (claim.truthLearnAt) {
+      needVersions(claim.id, 'truthLearnAt', Object.keys(claim.truthLearnAt))
+    }
+  }
+  for (const event of draft.events) {
+    for (const participant of event.participants) {
+      needNode(event.id, 'participants', participant.ref)
+    }
+    if (event.periodId !== undefined) need(event.id, 'periodId', 'period', event.periodId)
+  }
+  for (const group of draft.groups) {
+    if (group.parentId !== undefined) need(group.id, 'parentId', 'group', group.parentId)
+  }
+  for (const period of draft.periods) {
+    if (period.parentId !== undefined) need(period.id, 'parentId', 'period', period.parentId)
+  }
+  for (const link of draft.orderLinks) {
+    need(link.id, 'a', 'event', link.a)
+    need(link.id, 'b', 'event', link.b)
+    needSources(link.id, 'sources', link.sources)
+    needVersions(link.id, 'appliesTo', link.appliesTo)
+  }
+  return problems
+}
+
+function checkSteps(draft: DraftUniverse, index: Index): DraftProblem[] {
+  const problems: DraftProblem[] = []
+  const hasStep = (version: Version, stepId: string) => version.steps.some((s) => s.id === stepId)
+
+  /** Every value must be a step of the version that its key names. */
+  const needLearnAt = (recordId: string, field: string, learnAt: LearnAt) => {
+    for (const [versionId, stepId] of Object.entries(learnAt)) {
+      const version = index.versions.get(versionId)
+      // A version that does not exist is an "unknown-ref" problem, not a step problem.
+      if (version && !hasStep(version, stepId)) {
+        problems.push({
+          code: 'unknown-step',
+          recordId,
+          message: `${field}.${versionId} of "${recordId}" is "${stepId}", which is not a step of version "${versionId}"`,
+        })
+      }
+    }
+  }
+  /** Must be a step of the reference version. Skipped when there is no single reference version. */
+  const needReferenceStep = (recordId: string, field: string, stepId: string) => {
+    const reference = index.reference
+    if (reference && !hasStep(reference, stepId)) {
+      problems.push({
+        code: 'unknown-step',
+        recordId,
+        message: `${field} of "${recordId}" is "${stepId}", which is not a step of the reference version "${reference.id}"`,
+      })
+    }
+  }
+  const needSourceSteps = (recordId: string, field: string, sources: SourceRef[]) => {
+    for (const ref of sources) {
+      if (ref.stepId !== undefined) needReferenceStep(recordId, `${field}.stepId`, ref.stepId)
+    }
+  }
+
+  for (const record of index.placed) {
+    needLearnAt(record.id, 'learnAt', record.learnAt)
+    needSourceSteps(record.id, 'sources', record.sources)
+    record.knownBy.forEach((entry, i) => {
+      needSourceSteps(record.id, `knownBy[${i}].sources`, entry.sources ?? [])
+    })
+    for (const [field, bound] of timeBounds(record)) {
+      if (bound.kind !== 'event' && bound.learnAt) {
+        needLearnAt(record.id, `${field}.learnAt`, bound.learnAt)
+      }
+    }
+  }
+  for (const claim of draft.claims) {
+    if (claim.truthLearnAt) needLearnAt(claim.id, 'truthLearnAt', claim.truthLearnAt)
+  }
+  for (const link of draft.orderLinks) needSourceSteps(link.id, 'sources', link.sources)
+  for (const version of draft.versions) {
+    if (version === index.reference) continue
+    for (const [stepId, referenceStepId] of Object.entries(version.stepTable ?? {})) {
+      needReferenceStep(version.id, `stepTable.${stepId}`, referenceStepId)
+    }
+  }
+  return problems
+}
+
+function checkLearnAt(index: Index): DraftProblem[] {
+  const reference = index.reference
+  if (!reference) return []
+  const problems: DraftProblem[] = []
+  for (const record of index.placed) {
+    if (appliesToVersion(record, reference.id)) {
+      if (record.learnAt[reference.id] === undefined) {
+        problems.push({
+          code: 'no-reference-learn-at',
+          recordId: record.id,
+          message: `"${record.id}" applies to the reference version "${reference.id}", but its learnAt has no value for it`,
+        })
+      }
+      continue
+    }
+    // The record is not in the reference version. So no step table can fill a position.
+    for (const versionId of record.appliesTo) {
+      if (index.versions.has(versionId) && record.learnAt[versionId] === undefined) {
+        problems.push({
+          code: 'no-learn-at',
+          recordId: record.id,
+          message: `"${record.id}" applies to version "${versionId}" and not to the reference version, but its learnAt has no value for "${versionId}"`,
+        })
+      }
+    }
+  }
+  return problems
+}
+
+function checkStepTables(draft: DraftUniverse, index: Index): DraftProblem[] {
+  const reference = index.reference
+  if (!reference) return []
+  const problems: DraftProblem[] = []
+  for (const version of draft.versions) {
+    if (version === reference) continue
+    for (const step of version.steps) {
+      if (version.stepTable?.[step.id] === undefined) {
+        problems.push({
+          code: 'step-table-gap',
+          recordId: version.id,
+          message: `step "${step.id}" of version "${version.id}" has no stepTable entry`,
+        })
+      }
+    }
+  }
+  return problems
+}
+
+function checkMainNames(draft: DraftUniverse): DraftProblem[] {
+  const withMainName = new Set(
+    draft.names.filter((n) => n.kind === 'main').map((n) => `${n.owner.type}:${n.owner.id}`),
+  )
+  const nodes = [
+    ...draft.entities.map((e) => ({ type: 'entity', id: e.id })),
+    ...draft.groups.map((g) => ({ type: 'group', id: g.id })),
+  ]
+  return nodes
+    .filter((node) => !withMainName.has(`${node.type}:${node.id}`))
+    .map((node) => ({
+      code: 'no-main-name',
+      recordId: node.id,
+      message: `the ${node.type} "${node.id}" has no name of kind "main"`,
+    }))
+}
+
+function checkClaimShapes(draft: DraftUniverse): DraftProblem[] {
+  const problems: DraftProblem[] = []
+  for (const claim of draft.claims) {
+    const { id, kind, from, to } = claim
+    if (kind === 'membership' && !(from.type === 'entity' && to?.type === 'group')) {
+      problems.push({
+        code: 'membership-shape',
+        recordId: id,
+        message: `the membership "${id}" must go from an entity to a group`,
+      })
+    }
+    if (kind === 'same-person' && !(from.type === 'entity' && to?.type === 'entity')) {
+      problems.push({
+        code: 'same-person-shape',
+        recordId: id,
+        message: `the same-person claim "${id}" must be between two entities`,
+      })
+    }
+    if (kind === 'fact' && from.type !== 'entity') {
+      problems.push({
+        code: 'fact-shape',
+        recordId: id,
+        message: `the "from" of the fact "${id}" must be an entity`,
+      })
+    }
+    if (to && from.type === to.type && from.id === to.id) {
+      problems.push({
+        code: 'self-claim',
+        recordId: id,
+        message: `the claim "${id}" has the same "from" and "to"`,
+      })
+    }
+  }
+  return problems
+}
+
+/** Flags every record that is part of a loop of parents. */
+function checkParentLoops(
+  what: string,
+  records: { id: string; parentId?: string | undefined }[],
+): DraftProblem[] {
+  const parentOf = new Map(records.map((r) => [r.id, r.parentId]))
+  const problems: DraftProblem[] = []
+  for (const record of records) {
+    const seen = new Set<string>()
+    let current = record.parentId
+    while (current !== undefined && current !== record.id && !seen.has(current)) {
+      seen.add(current)
+      current = parentOf.get(current)
+    }
+    if (current === record.id) {
+      problems.push({
+        code: 'group-cycle',
+        recordId: record.id,
+        message: `the parentId of the ${what} "${record.id}" leads back to "${record.id}"`,
+      })
+    }
+  }
+  return problems
+}
+
+/**
+ * Checks the records of a draft against each other.
+ * Zod checks one record alone. This finds what Zod cannot see.
+ * A valid draft gives an empty list.
+ */
+export function checkDraft(draft: DraftUniverse): DraftProblem[] {
+  const index = buildIndex(draft)
+  return [
+    ...checkDuplicateIds(draft, index),
+    ...checkVersionRoles(draft),
+    ...checkRefs(draft, index),
+    ...checkSteps(draft, index),
+    ...checkLearnAt(index),
+    ...checkStepTables(draft, index),
+    ...checkMainNames(draft),
+    ...checkClaimShapes(draft),
+    ...checkParentLoops('group', draft.groups),
+    ...checkParentLoops('period', draft.periods),
+  ]
+}
