@@ -122,6 +122,12 @@ describe('buildSnapshot: positions', () => {
   it("[VR-03] uses the record's own value before the step table", () => {
     const d = draft({
       versions: [ln(), mangaOneToOne()],
+      // The step table puts the main names at `m2`. A claim at `m1` would come before
+      // them (`DC-19`). So each entity gets an earlier name in the manga.
+      names: [
+        name('name-jia-m1', { type: 'entity', id: 'jia' }, { learnAt: { ln: 'p1v1', manga: 'm1' } }),
+        name('name-yi-m1', { type: 'entity', id: 'yi' }, { learnAt: { ln: 'p1v1', manga: 'm1' } }),
+      ],
       claims: [claim('c1', { learnAt: { ln: 'p1v2', manga: 'm1' } })],
     })
     expect(claimLearnAt(d, 'c1')).toEqual({ ln: 1, manga: 0 })

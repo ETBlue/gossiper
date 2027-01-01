@@ -41,6 +41,7 @@ src/
     snapshot.ts                    Zod schemas and types for the published snapshot
     buildSnapshot.ts               draft -> snapshot (pure)
     checkDraft.ts                  cross-record checks (pure)
+    positions.ts                   step -> position in each version (pure)
   view/
     viewer.ts                      the Viewer type
     selectVisible.ts               snapshot + viewer -> visible records (pure)

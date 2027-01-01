@@ -11,6 +11,8 @@ import type {
   Version,
 } from './draft'
 
+import { lowestPositions, recordPositions, versionsOf } from './positions'
+
 export type DraftProblem = { code: string; recordId: string; message: string }
 
 /** A record that has its own learnAt: a name, a claim or an event. */
@@ -471,13 +473,68 @@ function checkParentLoops(
 }
 
 /**
+ * Flags a claim or an event that the reader can see before a node it names.
+ * For every version the record is in, each entity or group that it names must be in that
+ * version, at a position that is not later than the record's position. A node is learned
+ * where its first name is learned. So the fix is an earlier name, or a later record.
+ *
+ * It needs the position of every record. So it runs only on a draft with no other problem.
+ */
+function checkNodesLearnedFirst(draft: DraftUniverse): DraftProblem[] {
+  const versions = versionsOf(draft)
+  if (!versions) return []
+  const names = draft.names.map((n) => ({ owner: n.owner, learnAt: recordPositions(n, versions) }))
+  const nodePositions = new Map<string, Record<string, number | null>>()
+  const positionsOf = (node: NodeRef) => {
+    const key = `${node.type}:${node.id}`
+    const known = nodePositions.get(key)
+    if (known) return known
+    const computed = lowestPositions(node, names, versions)
+    nodePositions.set(key, computed)
+    return computed
+  }
+
+  const problems: DraftProblem[] = []
+  const check = (record: Claim | Event, nodes: NodeRef[]) => {
+    const own = recordPositions(record, versions)
+    for (const version of versions.all) {
+      const position = own[version.id] ?? null
+      // The record is not in this version.
+      if (position === null) continue
+      for (const node of nodes) {
+        const nodePosition = positionsOf(node)[version.id] ?? null
+        if (nodePosition !== null && nodePosition <= position) continue
+        const step = version.steps[position]?.id
+        const why =
+          nodePosition === null
+            ? `is not in that version`
+            : `is learned later, at step "${version.steps[nodePosition]?.id}"`
+        problems.push({
+          code: 'learned-before-its-node',
+          recordId: record.id,
+          message: `"${record.id}" is learned at step "${step}" of version "${version.id}", but the ${node.type} "${node.id}" that it names ${why}. Add an earlier name for "${node.id}", or move "${record.id}".`,
+        })
+      }
+    }
+  }
+  for (const claim of draft.claims) check(claim, claim.to ? [claim.from, claim.to] : [claim.from])
+  for (const event of draft.events) {
+    check(
+      event,
+      event.participants.map((participant) => participant.ref),
+    )
+  }
+  return problems
+}
+
+/**
  * Checks the records of a draft against each other.
  * Zod checks one record alone. This finds what Zod cannot see.
  * A valid draft gives an empty list.
  */
 export function checkDraft(draft: DraftUniverse): DraftProblem[] {
   const index = buildIndex(draft)
-  return [
+  const problems = [
     ...checkDuplicateIds(draft, index),
     ...checkVersionRoles(draft),
     ...checkRefs(draft, index),
@@ -492,4 +549,6 @@ export function checkDraft(draft: DraftUniverse): DraftProblem[] {
     ...checkParentLoops('group', draft.groups),
     ...checkParentLoops('period', draft.periods),
   ]
+  // The last check needs a draft that the checks above accept.
+  return problems.length > 0 ? problems : checkNodesLearnedFirst(draft)
 }

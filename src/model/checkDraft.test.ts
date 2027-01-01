@@ -697,6 +697,77 @@ describe('checkDraft', () => {
     expect(short(problems)).toEqual([{ code: 'self-order-link', recordId: 'ol-1' }])
   })
 
+  /** Adds the entity `bing`, with one name learned at `step`, and a claim from `jia` to `bing`. */
+  function addBing(d: Input, nameStep: string, claimStep: string) {
+    d.entities.push({ id: 'bing' })
+    d.names.push({ ...name('name-bing', { type: 'entity', id: 'bing' }), learnAt: { ln: nameStep } })
+    d.claims.push({
+      id: 'c-bing',
+      from: { type: 'entity', id: 'jia' },
+      to: { type: 'entity', id: 'bing' },
+      kind: 'thought',
+      label: text('覺得丙很吵'),
+      learnAt: { ln: claimStep },
+      ...proof,
+    })
+  }
+
+  it('[DC-19] flags a claim that is learned earlier than a node it names, once per version', () => {
+    const problems = problemsAfter((d) => addBing(d, 'p1v2', 'p1v1'))
+    expect(short(problems)).toEqual([
+      { code: 'learned-before-its-node', recordId: 'c-bing' },
+      { code: 'learned-before-its-node', recordId: 'c-bing' },
+    ])
+    expect(problems[0]?.message).toContain('version "ln"')
+    expect(problems[1]?.message).toContain('version "manga"')
+    expect(problems[0]?.message).toContain('"bing"')
+  })
+
+  it('[DC-19] flags a claim in a version that a node it names is not in', () => {
+    const problems = problemsAfter((d) => {
+      addBing(d, 'p1v1', 'p1v1')
+      byId(d.names, 'name-bing').appliesTo = ['ln']
+    })
+    expect(short(problems)).toEqual([{ code: 'learned-before-its-node', recordId: 'c-bing' }])
+    expect(problems[0]?.message).toContain('version "manga"')
+  })
+
+  it('[DC-19] flags an event that is learned earlier than a participant', () => {
+    const problems = problemsAfter((d) => {
+      addBing(d, 'p1v2', 'p1v2')
+      byId(d.events, 'ev-1').participants.push({ ref: { type: 'entity', id: 'bing' } })
+    })
+    expect(short(problems)).toEqual([
+      { code: 'learned-before-its-node', recordId: 'ev-1' },
+      { code: 'learned-before-its-node', recordId: 'ev-1' },
+    ])
+  })
+
+  it('[DC-19] flags a claim that is learned earlier than a group it names', () => {
+    const problems = problemsAfter((d) => {
+      byId(d.names, 'name-guild').learnAt = { ln: 'p1v2' }
+      byId(d.claims, 'c-member').learnAt = { ln: 'p1v1' }
+      // ev-2 names the guild too. It is learned at p1v2, so it is fine.
+    })
+    expect(short(problems)).toEqual([
+      { code: 'learned-before-its-node', recordId: 'c-member' },
+      { code: 'learned-before-its-node', recordId: 'c-member' },
+    ])
+  })
+
+  it('[DC-19] accepts a claim that is learned at the same position as a node it names', () => {
+    expect(problemsAfter((d) => addBing(d, 'p1v2', 'p1v2'))).toEqual([])
+  })
+
+  it('[DC-19] accepts a claim in one version only, when the node is in that version', () => {
+    const problems = problemsAfter((d) => {
+      addBing(d, 'p1v1', 'p1v1')
+      byId(d.names, 'name-bing').appliesTo = ['ln']
+      byId(d.claims, 'c-bing').appliesTo = ['ln']
+    })
+    expect(problems).toEqual([])
+  })
+
   it('[VR-09] accepts a default version that is not the reference version', () => {
     const problems = problemsAfter((d) => {
       byId(d.versions, 'ln').isDefault = false
