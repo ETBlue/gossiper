@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import type { Part } from './buildElements'
+import { FAN_STEP, type Part } from './buildElements'
 import { COLORS, ENDED_GREY, lineLook, stylesheet } from './style'
 
 const part = (colorKey: string, ended = false): Part => ({ kind: 'relationship', colorKey, ended })
@@ -96,8 +96,31 @@ describe('stylesheet', () => {
     expect(styleOf('edge.bend', 'curve-style')).toBe('unbundled-bezier')
     expect(styleOf('edge.bend', 'control-point-distances', { bend: -60 })).toBe(-60)
     expect(styleOf('edge.bend', 'control-point-weights')).toBe(0.5)
+    // Cytoscape measures the bend from the middle of the two node centres, as `buildElements` does.
+    expect(styleOf('edge.bend', 'edge-distances')).toBe('node-position')
     // The rule comes after the rule `edge`, so it wins over the plain curve style.
     const selectors = stylesheet.map((rule) => rule.selector)
     expect(selectors.indexOf('edge.bend')).toBeGreaterThan(selectors.indexOf('edge'))
+  })
+
+  it('[LN-25] fans the lines of one pair out by the step that `buildElements` counts with', () => {
+    expect(styleOf('edge', 'control-point-step-size')).toBe(FAN_STEP)
+    expect(FAN_STEP).toBe(48)
+    expect(styleOf('edge', 'curve-style')).toBe('bezier')
+  })
+
+  it('[LN-28] draws a moved label as a source label at its distance, and hides the label at the middle', () => {
+    expect(styleOf('edge.label-moved', 'label')).toBe('')
+    expect(styleOf('edge.label-moved', 'source-label')).toBe('data(label)')
+    expect(styleOf('edge.label-moved', 'source-text-offset', { labelOffset: 125 })).toBe(125)
+    expect(styleOf('edge.label-moved', 'source-text-margin-y')).toBe(-11)
+    expect(styleOf('edge.label-moved', 'source-text-rotation')).toBe('none')
+    // The marks move with the label.
+    expect(styleOf('edge.label-moved.two-way-differs', 'source-label', { label: '姊妹' })).toBe('⇄ 姊妹')
+    expect(styleOf('edge.label-moved.kind-same-person', 'source-label', { label: '同一人' })).toBe('＝同一人')
+    // The rule comes after the rules that write a mark into `label`, so the label at the middle stays empty.
+    const selectors = stylesheet.map((rule) => rule.selector)
+    expect(selectors.indexOf('edge.label-moved')).toBeGreaterThan(selectors.indexOf('edge.two-way-differs'))
+    expect(selectors.indexOf('edge.label-moved')).toBeGreaterThan(selectors.indexOf('edge.kind-same-person'))
   })
 })

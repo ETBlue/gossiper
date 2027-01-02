@@ -121,5 +121,9 @@ Cytoscape.
     small box for an empty frame. `GraphCanvas` draws the shapes on its own layer under
     the graph. A frame is never a compound node of Cytoscape, and no element has
     `data.parent`. A band is only as wide as its nodes need.
-13. **A line never passes through a third node.** `buildElements` gives such a line the
-    class `bend` and a fixed bend, and the stylesheet draws it as a curve.
+13. **A line bends off a third node.** When a straight line would pass through a node
+    that is not one of its ends, through a name or through an empty frame,
+    `buildElements` gives it the class `bend` and the first clear bend of a fixed list.
+    The stylesheet draws it as a curve. When no bend is clear, it takes the clearest
+    one. So a few lines still pass through a name (`LN-25` in `docs/edge-cases.md` has
+    the measured numbers).

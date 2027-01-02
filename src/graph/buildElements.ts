@@ -63,6 +63,11 @@ export type EdgeData = {
    * value is on the side that is clockwise from the direction source to target.
    */
   bend?: number
+  /**
+   * Only with the class `label-moved`. The label does not sit at the middle of the
+   * line. It sits this far from the source end, measured along the line.
+   */
+  labelOffset?: number
 }
 
 export type GraphElement =
@@ -87,11 +92,30 @@ const GROUP_PREFIX = 'group:'
  * The bends to try for a line that passes through a third node, in this order. The
  * first one that keeps the line clear of every third node is used.
  */
-export const BEND_STEPS = [60, -60, 120, -120, 180, -180, 240, -240]
+export const BEND_STEPS = [
+  60, -60, 120, -120, 180, -180, 240, -240, 300, -300, 360, -360, 420, -420, 480, -480,
+]
 /** A line is clear of a node when it stays this far from the edge of the node. */
 const LINE_CLEARANCE = 4
 /** The distance between two lines of the same pair, as control point distances. The same as in the stylesheet. */
-const FAN_STEP = 48
+export const FAN_STEP = 48
+/** From the edge of a node down to the middle of its name. The same as in the stylesheet: 3 of room, and half of the text. */
+const NAME_OFFSET = 11
+/** The width of one character of a name. */
+const NAME_CHAR_WIDTH = 13
+/** The room on the two sides of the name in the name tag of a frame, together. The same as in the stylesheet. */
+const TAG_PADDING = 14
+/**
+ * Where the label of a line can sit, as a share of the line from its source. The first
+ * place where the label covers no node, no name and no other label is used.
+ */
+export const LABEL_PLACES = [0.5, 0.35, 0.65, 0.25, 0.75]
+/** The width of one character of the label of a line. */
+const LABEL_CHAR_WIDTH = 11
+/** How far the middle of a label is above the line. The same as in the stylesheet. */
+const LABEL_LIFT = 11
+/** Half the height of a name. */
+const NAME_HALF_HEIGHT = 8
 /** Half the height of the name tag of a frame. */
 const TAG_REACH = 11
 /** The number of straight pieces that stand for a curve in the check. */
@@ -131,37 +155,105 @@ function distanceToPiece(p: Point, a: Point, b: Point): number {
   return Math.hypot(p.x - (a.x + t * dx), p.y - (a.y + t * dy))
 }
 
-/** A thing that a line must not pass through: a point and how far the thing reaches from it. */
-type Obstacle = { id: string; at: Point; reach: number }
+/**
+ * A thing that a line must not pass through. `round`: a circle of the radius
+ * `halfWidth`. If not: a box. `owner` is the node it belongs to: a line may pass
+ * through the things of its own two ends. `text`: a name or a name tag. A line through
+ * a text is hard to read. A line through a node or an empty frame reads as a false
+ * relationship, which is worse.
+ */
+type Obstacle = {
+  owner: string
+  at: Point
+  halfWidth: number
+  halfHeight: number
+  round: boolean
+  text: boolean
+}
+
+/** The distance from a point to a box. 0 when the point is inside. */
+function pointToBox(p: Point, box: Obstacle): number {
+  return Math.hypot(
+    Math.max(0, Math.abs(p.x - box.at.x) - box.halfWidth),
+    Math.max(0, Math.abs(p.y - box.at.y) - box.halfHeight),
+  )
+}
+
+/** True when the straight piece from `a` to `b` touches the box. */
+function crossesBox(a: Point, b: Point, box: Obstacle): boolean {
+  // Cut the piece to the part between the two pairs of sides of the box.
+  let enter = 0
+  let leave = 1
+  const cuts: [number, number, number][] = [
+    [b.x - a.x, box.at.x - box.halfWidth - a.x, box.at.x + box.halfWidth - a.x],
+    [b.y - a.y, box.at.y - box.halfHeight - a.y, box.at.y + box.halfHeight - a.y],
+  ]
+  for (const [step, low, high] of cuts) {
+    if (step === 0) {
+      if (low > 0 || high < 0) return false
+      continue
+    }
+    const first = Math.min(low / step, high / step)
+    const second = Math.max(low / step, high / step)
+    enter = Math.max(enter, first)
+    leave = Math.min(leave, second)
+    if (enter > leave) return false
+  }
+  return true
+}
+
+/** How far the straight piece from `a` to `b` stays from the obstacle. Negative: it passes through. */
+function pieceClearance(a: Point, b: Point, obstacle: Obstacle): number {
+  if (obstacle.round) return distanceToPiece(obstacle.at, a, b) - obstacle.halfWidth
+  if (crossesBox(a, b, obstacle)) return -1
+  const corners = [-1, 1].flatMap((x) =>
+    [-1, 1].map((y) => ({ x: obstacle.at.x + x * obstacle.halfWidth, y: obstacle.at.y + y * obstacle.halfHeight })),
+  )
+  return Math.min(
+    pointToBox(a, obstacle),
+    pointToBox(b, obstacle),
+    ...corners.map((corner) => distanceToPiece(corner, a, b)),
+  )
+}
 
 /**
- * How far a line stays from the edge of the nearest obstacle. The line goes from `from`
- * to `to` and is a curve with one control point, `bend` from the middle of the straight
- * line. With the bend 0 it is straight. A negative result: the line passes through an obstacle.
+ * The points of a line from `from` to `to`. It is a curve with one control point,
+ * `bend` from the middle of the straight line between the two points. With the bend 0
+ * it is straight. Cytoscape draws the same curve: the stylesheet sets
+ * `edge-distances: node-position` on a line with the class `bend`.
  */
-function clearanceOf(from: Point, to: Point, bend: number, obstacles: Obstacle[]): number {
+function pointsOf(from: Point, to: Point, bend: number): Point[] {
+  if (from.x === to.x && from.y === to.y) return [from]
+  const pieces = bend === 0 ? 1 : CURVE_PIECES
+  const points: Point[] = []
+  for (let i = 0; i <= pieces; i += 1) points.push(pointOn(from, to, bend, i / pieces))
+  return points
+}
+
+/** The point of that line at the share `t` of the way from `from` to `to`. */
+function pointOn(from: Point, to: Point, bend: number, t: number): Point {
   const length = Math.hypot(to.x - from.x, to.y - from.y)
-  if (length === 0) return Infinity
+  if (length === 0) return from
   const control = {
     x: (from.x + to.x) / 2 - ((to.y - from.y) / length) * bend,
     y: (from.y + to.y) / 2 + ((to.x - from.x) / length) * bend,
   }
-  const pieces = bend === 0 ? 1 : CURVE_PIECES
-  const points: Point[] = []
-  for (let i = 0; i <= pieces; i += 1) {
-    const t = i / pieces
-    const a = (1 - t) * (1 - t)
-    const b = 2 * t * (1 - t)
-    const c = t * t
-    points.push({ x: a * from.x + b * control.x + c * to.x, y: a * from.y + b * control.y + c * to.y })
-  }
+  const a = (1 - t) * (1 - t)
+  const b = 2 * t * (1 - t)
+  const c = t * t
+  return { x: a * from.x + b * control.x + c * to.x, y: a * from.y + b * control.y + c * to.y }
+}
+
+/** How far a line stays from the nearest obstacle. Negative: it passes through one. */
+function clearanceOf(from: Point, to: Point, bend: number, obstacles: Obstacle[]): number {
+  const points = pointsOf(from, to, bend)
   let clearance = Infinity
   for (const obstacle of obstacles) {
     for (let i = 1; i < points.length; i += 1) {
       const start = points[i - 1]
       const end = points[i]
       if (!start || !end) continue
-      clearance = Math.min(clearance, distanceToPiece(obstacle.at, start, end) - obstacle.reach)
+      clearance = Math.min(clearance, pieceClearance(start, end, obstacle))
     }
   }
   return clearance
@@ -349,18 +441,44 @@ export function buildElements(input: GraphInput): GraphElement[] {
   // ---- A line that would pass through a third node becomes a curve. ----
 
   const obstacles: Obstacle[] = []
+  const places = new Map<string, Point>()
   for (const element of [...frames, ...others]) {
     if (element.group !== 'nodes' || !element.position) continue
-    const shape = element.data.shape
-    const reach =
-      shape === undefined
-        ? element.data.size / 2
-        : shape.shape === 'empty'
-          ? Math.min(shape.width, shape.height) / 2
-          : TAG_REACH
-    obstacles.push({ id: element.data.id, at: element.position, reach })
+    const { id, shape, size, label } = element.data
+    const at = element.position
+    places.set(id, at)
+    if (shape === undefined) {
+      // A plain node: its circle, and the box of its name under it.
+      obstacles.push({ owner: id, at, halfWidth: size / 2, halfHeight: size / 2, round: true, text: false })
+      obstacles.push({
+        owner: id,
+        at: { x: at.x, y: at.y + size / 2 + NAME_OFFSET },
+        halfWidth: (label.length * NAME_CHAR_WIDTH) / 2,
+        halfHeight: NAME_HALF_HEIGHT,
+        round: false,
+        text: true,
+      })
+    } else if (shape.shape === 'empty') {
+      obstacles.push({
+        owner: id,
+        at,
+        halfWidth: shape.width / 2,
+        halfHeight: shape.height / 2,
+        round: false,
+        text: false,
+      })
+    } else {
+      // The name tag of a frame.
+      obstacles.push({
+        owner: id,
+        at,
+        halfWidth: (label.length * NAME_CHAR_WIDTH + TAG_PADDING) / 2,
+        halfHeight: TAG_REACH,
+        round: false,
+        text: true,
+      })
+    }
   }
-  const places = new Map(obstacles.map((obstacle) => [obstacle.id, obstacle.at]))
   /** The two node keys of a pair -> the lines of that pair, in id order. */
   const byPair = new Map<string, (GraphElement & { group: 'edges' })[]>()
   for (const edge of edges) {
@@ -375,20 +493,81 @@ export function buildElements(input: GraphInput): GraphElement[] {
     const to = places.get(first.data.target)
     if (!from || !to) continue
     const thirds = obstacles.filter(
-      (obstacle) => obstacle.id !== first.data.source && obstacle.id !== first.data.target,
+      (obstacle) => obstacle.owner !== first.data.source && obstacle.owner !== first.data.target,
     )
     // Several lines of one pair fan out round the straight line, `FAN_STEP` apart.
     const fan = lines.map((_, i) => (i - (lines.length - 1) / 2) * FAN_STEP)
-    const clear = (base: number) =>
-      Math.min(...fan.map((offset) => clearanceOf(from, to, base + offset, thirds)))
-    if (clear(0) >= LINE_CLEARANCE) continue
-    // The first bend that is clear. When none is clear: the one that is furthest from a node.
+    const clearOf = (base: number, among: Obstacle[]) =>
+      Math.min(...fan.map((offset) => clearanceOf(from, to, base + offset, among)))
+    if (clearOf(0, thirds) >= LINE_CLEARANCE) continue
+    // The first bend that is clear of everything. When there is none: the first bend
+    // that is clear of every node and every empty frame, so it passes only through a
+    // name. When there is none: the bend that stays furthest from a node or an empty
+    // frame, and of two that are as far, the one that comes first in the list.
+    const solid = thirds.filter((obstacle) => !obstacle.text)
     const base =
-      BEND_STEPS.find((step) => clear(step) >= LINE_CLEARANCE) ??
-      BEND_STEPS.reduce((best, step) => (clear(step) > clear(best) ? step : best))
+      BEND_STEPS.find((step) => clearOf(step, thirds) >= LINE_CLEARANCE) ??
+      BEND_STEPS.find((step) => clearOf(step, solid) >= LINE_CLEARANCE) ??
+      BEND_STEPS.reduce((best, step) => (clearOf(step, solid) > clearOf(best, solid) ? step : best))
     lines.forEach((line, i) => {
       line.data.bend = base + (fan[i] ?? 0)
       line.classes = [line.classes, 'bend'].filter(Boolean).join(' ')
+    })
+  }
+
+  // ---- The label of a line moves along the line when its place is taken. ----
+
+  /** True when the box covers a part of the obstacle. */
+  const covers = (box: Obstacle, other: Obstacle): boolean =>
+    other.round
+      ? pointToBox(other.at, box) < other.halfWidth
+      : Math.abs(box.at.x - other.at.x) < box.halfWidth + other.halfWidth &&
+        Math.abs(box.at.y - other.at.y) < box.halfHeight + other.halfHeight
+  const reaches = new Map<string, number>()
+  for (const obstacle of obstacles) {
+    if (!obstacle.text || !reaches.has(obstacle.owner)) {
+      reaches.set(obstacle.owner, Math.min(obstacle.halfWidth, obstacle.halfHeight))
+    }
+  }
+  const taken = [...obstacles]
+  for (const lines of byPair.values()) {
+    lines.forEach((line, i) => {
+      const from = places.get(line.data.source)
+      const to = places.get(line.data.target)
+      if (!from || !to) return
+      // The line as it is drawn: with its bend, or with its place in the fan of its pair.
+      const drawn = line.data.bend ?? (i - (lines.length - 1) / 2) * FAN_STEP
+      const classes = line.classes.split(' ')
+      const characters =
+        line.data.label.length +
+        (classes.includes('two-way-differs') ? 2 : 0) +
+        (classes.includes('kind-same-person') ? 1 : 0)
+      const boxAt = (share: number): Obstacle => {
+        const point = pointOn(from, to, drawn, share)
+        return {
+          owner: line.data.id,
+          at: { x: point.x, y: point.y - LABEL_LIFT },
+          halfWidth: (characters * LABEL_CHAR_WIDTH) / 2 + 2,
+          halfHeight: NAME_HALF_HEIGHT,
+          round: false,
+          text: true,
+        }
+      }
+      const free = (share: number) => {
+        const box = boxAt(share)
+        return !taken.some((other) => covers(box, other))
+      }
+      const share = LABEL_PLACES.find(free) ?? 0.5
+      taken.push(boxAt(share))
+      if (share === 0.5) return
+      // The distance along the drawn line, from the edge of the source to the label.
+      const points = pointsOf(from, to, drawn)
+      const length = points.reduce(
+        (sum, point, k) => sum + (k === 0 ? 0 : Math.hypot(point.x - (points[k - 1]?.x ?? 0), point.y - (points[k - 1]?.y ?? 0))),
+        0,
+      )
+      line.data.labelOffset = Math.round(length * share - (reaches.get(line.data.source) ?? 0))
+      line.classes = [line.classes, 'label-moved'].filter(Boolean).join(' ')
     })
   }
 

@@ -4,13 +4,15 @@ import { buildSnapshot } from '../model/buildSnapshot'
 import { DraftUniverse, type Certainty, type ClaimKind, type GroupKind, type NodeRef } from '../model/draft'
 import { Snapshot, type SnapshotClaim, type SnapshotName } from '../model/snapshot'
 import { importance, interactionStrength } from '../view/computed'
-import { computeLayout, type GroupBy, type Layout, type Point } from '../view/computeLayout'
+import { computeLayout, type FrameShape, type GroupBy, type Layout, type Point } from '../view/computeLayout'
 import { computeLevels, type Anchor, type Depth } from '../view/computeLevels'
 import { selectVisible, type Visible, type VisibleClaim, type VisibleNode } from '../view/selectVisible'
 import type { Viewer } from '../view/viewer'
 import {
   BEND_STEPS,
   buildElements,
+  FAN_STEP,
+  LABEL_PLACES,
   KIND_ORDER,
   sortClaims,
   type GraphElement,
@@ -245,12 +247,30 @@ function layoutAt(positions: Record<string, Point>): Layout {
   }
 }
 
-/** Builds the elements of a hand-made view with every node at a given position. */
-function buildAt(visible: Visible, positions: Record<string, Point>, lineMode: LineMode = 'single'): GraphElement[] {
+/** A frame of a hand-made layout: its shape, and the point where its lines end. */
+type FrameAt = { shape: FrameShape; port: Point }
+
+/**
+ * Builds the elements of a hand-made view with every node at a given position. A node
+ * with no position is not on the map. `frames` puts frames on the map, by group id.
+ */
+function buildAt(
+  visible: Visible,
+  positions: Record<string, Point>,
+  lineMode: LineMode = 'single',
+  frames: Record<string, FrameAt> = {},
+): GraphElement[] {
+  const layout = layoutAt(positions)
+  for (const [id, { shape, port }] of Object.entries(frames)) {
+    layout.frames.set(id, [])
+    layout.shapes.set(id, shape)
+    layout.ports.set(id, port)
+  }
+  const keys = [...Object.keys(positions), ...Object.keys(frames).map((id) => `group:${id}`)]
   return buildElements({
     visible,
-    levels: new Map(Object.keys(positions).map((key) => [key, key === 'entity:a' ? 0 : 1])),
-    layout: layoutAt(positions),
+    levels: new Map(keys.map((key) => [key, key === 'entity:a' ? 0 : 1])),
+    layout,
     lineMode,
     kinds: [],
     certainties: [],
@@ -264,12 +284,12 @@ function buildAt(visible: Visible, positions: Record<string, Point>, lineMode: L
  * line, or a curve with one control point: `bend` away from the middle of the straight
  * line, on the side that is clockwise from the direction source to target.
  */
-function clearanceOf(elements: GraphElement[], edge: EdgeElement): number {
+function clearanceOf(elements: GraphElement[], edge: EdgeElement, drawnBend?: number, plainOnly = false): number {
   const from = nodeOf(elements, edge.data.source).position
   const to = nodeOf(elements, edge.data.target).position
   if (!from || !to) throw new Error(`an end of "${edge.data.id}" has no position`)
   const length = Math.hypot(to.x - from.x, to.y - from.y)
-  const bend = edge.data.bend ?? 0
+  const bend = drawnBend ?? edge.data.bend ?? 0
   const control = {
     x: (from.x + to.x) / 2 - ((to.y - from.y) / length) * bend,
     y: (from.y + to.y) / 2 + ((to.x - from.x) / length) * bend,
@@ -277,6 +297,7 @@ function clearanceOf(elements: GraphElement[], edge: EdgeElement): number {
   let clearance = Infinity
   for (const other of nodesOf(elements)) {
     if (other.data.id === edge.data.source || other.data.id === edge.data.target || !other.position) continue
+    if (plainOnly && has(other, 'frame')) continue
     const reach = has(other, 'frame') ? 11 : other.data.size / 2
     for (let i = 0; i <= 200; i += 1) {
       const t = i / 200
@@ -1045,18 +1066,19 @@ describe('buildElements: a line that would pass through a third node', () => {
     const edge = edgeOf(elements, 'entity:a|entity:b')
     // The edge of `c` is 3 from the straight line. With the bend 60 the middle of the
     // curve is at (100, 30): inside `c`. So the line bends to the other side.
+    expect(BEND_STEPS).toEqual([60, -60, 120, -120, 180, -180, 240, -240, 300, -300, 360, -360, 420, -420, 480, -480])
     expect(has(edge, 'bend')).toBe(true)
     expect(edge.data.bend).toBe(-60)
-    expect(BEND_STEPS.slice(0, 4)).toEqual([60, -60, 120, -120])
     expect(clearanceOf(elements, edge)).toBeGreaterThanOrEqual(4)
   })
 
   it('[LN-25] takes the bend 60 first when both sides are clear', () => {
-    const elements = buildAt(three, { 'entity:a': { x: 0, y: 0 }, 'entity:b': { x: 200, y: 0 }, 'entity:c': { x: 100, y: 0 } })
+    // `c` and its name reach from -24.5 to 24.5. The middle of both curves is 30 from the line.
+    const elements = buildAt(three, { 'entity:a': { x: 0, y: 0 }, 'entity:b': { x: 200, y: 0 }, 'entity:c': { x: 100, y: -9.5 } })
     expect(edgeOf(elements, 'entity:a|entity:b').data.bend).toBe(60)
     // The same line, with the nodes given the other way round, bends the same way on the map.
     const turned = buildAt(view(['a', 'b', 'c'], {}, [tie('b', 'a')]), {
-      'entity:a': { x: 0, y: 0 }, 'entity:b': { x: 200, y: 0 }, 'entity:c': { x: 100, y: 0 },
+      'entity:a': { x: 0, y: 0 }, 'entity:b': { x: 200, y: 0 }, 'entity:c': { x: 100, y: -9.5 },
     })
     expect(edgeOf(turned, 'entity:a|entity:b').data.bend).toBe(60)
   })
@@ -1068,8 +1090,9 @@ describe('buildElements: a line that would pass through a third node', () => {
       'entity:c': { x: 100, y: 0 }, 'entity:d': { x: 100, y: 30 }, 'entity:e': { x: 100, y: -30 },
     })
     const edge = edgeOf(elements, 'entity:a|entity:b')
-    // 60 and -60 pass through `d` and `e`. With 120 the middle of the curve is at (100, 60).
-    expect(edge.data.bend).toBe(120)
+    // 60 and -60 pass through `d` and `e`. With 120 the middle of the curve is at
+    // (100, 60): on the name of `d`. With -120 it is at (100, -60), 15 above `e`.
+    expect(edge.data.bend).toBe(-120)
     expect(clearanceOf(elements, edge)).toBeGreaterThanOrEqual(4)
   })
 
@@ -1092,6 +1115,128 @@ describe('buildElements: a line that would pass through a third node', () => {
     expect(withClass(free, 'bend')).toEqual([])
   })
 
+  it('[LN-25] bends a line off the name under a third node', () => {
+    // `c` is above the line: its circle reaches down to -5. Its name is under it, from
+    // -2 to 14, and the line passes through the name.
+    const positions = { 'entity:a': { x: 0, y: 0 }, 'entity:b': { x: 200, y: 0 }, 'entity:c': { x: 100, y: -20 } }
+    const edge = edgeOf(buildAt(three, positions), 'entity:a|entity:b')
+    expect(edge.data.bend).toBe(60)
+    // A name of 3 characters is 39 wide: from 80.5 to 119.5. A line that passes 4 beside it is clear.
+    const wide = view(['a', 'b', 'ccc'], {}, [{ ...tie('a', 'b'), id: 'up' }])
+    const beside = (x: number) =>
+      edgeOf(
+        buildAt(wide, { 'entity:a': { x, y: -100 }, 'entity:b': { x, y: 100 }, 'entity:ccc': { x: 100, y: -26 } }),
+        'entity:a|entity:b',
+      ).data.bend
+    expect(beside(124)).toBeUndefined()
+    expect(beside(122)).toBeDefined()
+    expect(beside(76)).toBeUndefined()
+    expect(beside(78)).toBeDefined()
+  })
+
+  it('[LN-25] lets a line pass through the names of its own two ends', () => {
+    // `b` is right under `a`. The line goes down through the name of `a`.
+    const two = view(['a', 'b'], {}, [tie('a', 'b')])
+    const elements = buildAt(two, { 'entity:a': { x: 0, y: 0 }, 'entity:b': { x: 0, y: 200 } })
+    expect(withClass(elements, 'bend')).toEqual([])
+  })
+
+  it('[LN-25] does not bend a line for a node that is not on the map', () => {
+    // `c` is known, but it has no level and no position: it is not drawn.
+    const elements = buildAt(three, { 'entity:a': { x: 0, y: 0 }, 'entity:b': { x: 200, y: 0 } })
+    expect(findNode(elements, 'entity:c')).toBeUndefined()
+    expect(withClass(elements, 'bend')).toEqual([])
+    // With `c` on the map, on the line, the same line bends.
+    const drawn = buildAt(three, { 'entity:a': { x: 0, y: 0 }, 'entity:b': { x: 200, y: 0 }, 'entity:c': { x: 100, y: 0 } })
+    expect(withClass(drawn, 'bend')).toEqual(['entity:a|entity:b'])
+  })
+
+  it('[LN-25] counts an empty frame as its whole box', () => {
+    const withGroup = view(['a', 'b'], { g: 'family' }, [tie('a', 'b')])
+    const ends = { 'entity:a': { x: 100, y: -200 }, 'entity:b': { x: 100, y: 200 } }
+    const boxAt = (x: number, width: number, height: number) =>
+      buildAt(withGroup, ends, 'single', {
+        g: { shape: { shape: 'empty', centre: { x, y: 0 }, width, height }, port: { x, y: 0 } },
+      })
+    // A box of 240 × 140 round (0, 0) reaches 120 to the right. The line at x = 100
+    // passes through it, though it is 30 outside a circle of radius 70.
+    expect(withClass(boxAt(0, 240, 140), 'bend')).toEqual(['entity:a|entity:b'])
+    // The small box of 76 × 48 reaches 38 to the side: 4 beside it is clear, 3 is not.
+    expect(withClass(boxAt(58, 76, 48), 'bend')).toEqual([])
+    expect(withClass(boxAt(59, 76, 48), 'bend')).toEqual(['entity:a|entity:b'])
+    // The height counts for a line that passes over it.
+    const level = { 'entity:a': { x: -200, y: 28 }, 'entity:b': { x: 200, y: 28 } }
+    const over = (y: number) =>
+      buildAt(withGroup, level, 'single', {
+        g: { shape: { shape: 'empty', centre: { x: 0, y }, width: 76, height: 48 }, port: { x: 0, y } },
+      })
+    expect(withClass(over(0), 'bend')).toEqual([])
+    expect(withClass(over(1), 'bend')).toEqual(['entity:a|entity:b'])
+  })
+
+  it('[LN-25] counts the name tag of a frame as a box, as wide as its name', () => {
+    const withGroup = view(['a', 'b'], { guild: 'family' }, [tie('a', 'b')])
+    const band: FrameShape = { shape: 'band', centre: { x: 0, y: 900 }, start: 0, end: 1, inner: 100, outer: 200 }
+    const ends = { 'entity:a': { x: 100, y: -200 }, 'entity:b': { x: 100, y: 200 } }
+    // The name `guild` has 5 characters: the tag is 5 × 13 + 14 = 79 wide and 22 high.
+    const tagAt = (x: number) => buildAt(withGroup, ends, 'single', { guild: { shape: band, port: { x, y: 0 } } })
+    expect(withClass(tagAt(56), 'bend')).toEqual([])
+    expect(withClass(tagAt(57), 'bend')).toEqual(['entity:a|entity:b'])
+  })
+
+  it('[LN-25] passes through a name when no bend is clear of everything', () => {
+    // A wall of 12 nodes at x = 100, 49 apart: each circle, then 3 of room, then its
+    // name, then the next circle. Every curve passes the wall at its middle, at half of
+    // its bend. No bend is clear of everything. 300 is the first that is clear of every
+    // circle: it passes at y = 150, through a name, 4.5 from the nearest circle. It is
+    // not the one that is furthest from a circle: that is -300, with 8.5.
+    const wall = Array.from({ length: 12 }, (_, i) => `w${i}`)
+    const made = view(['a', 'b', ...wall], {}, [tie('a', 'b')])
+    const positions: Record<string, Point> = { 'entity:a': { x: 0, y: 0 }, 'entity:b': { x: 200, y: 0 } }
+    wall.forEach((id, i) => {
+      positions[`entity:${id}`] = { x: 100, y: 71.5 + 49 * (i - 7) }
+    })
+    const elements = buildAt(made, positions)
+    const edge = edgeOf(elements, 'entity:a|entity:b')
+    expect(edge.data.bend).toBe(300)
+    expect(clearanceOf(elements, edge)).toBeGreaterThanOrEqual(4)
+  })
+
+  it('[LN-25] takes the bend that is furthest from a node when no bend is clear of the nodes', () => {
+    // A wall of 19 circles at x = 100 that touch each other, from y = -301.5 to 271.5,
+    // with one gap of 3 at y = 90. Every bend of the list passes through a circle, but
+    // 180: it passes through the gap, 1.5 from the circle on each side.
+    const ys = [
+      ...Array.from({ length: 13 }, (_, i) => 73.5 - 30 * i),
+      ...Array.from({ length: 6 }, (_, i) => 106.5 + 30 * i),
+    ]
+    const wall = ys.map((_, i) => `w${i}`)
+    const made = view(['a', 'b', ...wall], {}, [tie('a', 'b')])
+    const positions: Record<string, Point> = { 'entity:a': { x: 0, y: 0 }, 'entity:b': { x: 200, y: 0 } }
+    ys.forEach((y, i) => {
+      positions[`entity:w${i}`] = { x: 100, y }
+    })
+    const elements = buildAt(made, positions)
+    const edge = edgeOf(elements, 'entity:a|entity:b')
+    expect(edge.data.bend).toBe(180)
+    // It is not clear: under 4. But it passes through no node.
+    expect(clearanceOf(elements, edge)).toBeLessThan(4)
+    expect(clearanceOf(elements, edge)).toBeGreaterThan(0)
+  })
+
+  it('[LN-25] bends a pair of lines when the straight line is clear but a line of the fan is not', () => {
+    const two = view(['a', 'b', 'c'], {}, [
+      tie('a', 'b'),
+      { id: 'thought-a-b', kind: 'thought', from: 'a', to: 'b' },
+    ])
+    // `c` reaches up to 15. The straight line is 15 away. The two lines of the fan have
+    // the bends -24 and 24: the lower one passes at 12, only 3 from `c`.
+    const positions = { 'entity:a': { x: 0, y: 0 }, 'entity:b': { x: 200, y: 0 }, 'entity:c': { x: 100, y: 30 } }
+    expect(withClass(buildAt(two, positions, 'multiple'), 'bend')).toHaveLength(2)
+    // One line alone stays straight.
+    expect(withClass(buildAt(two, positions, 'single'), 'bend')).toEqual([])
+  })
+
   it('[LN-25] bends the lines of the default view that pass through `jia`, `yi` and `ji`', () => {
     const elements = build({ depth: 2 })
     expect(withClass(elements, 'bend')).toContain('entity:ji|group:guild')
@@ -1100,28 +1245,132 @@ describe('buildElements: a line that would pass through a third node', () => {
     expect(has(edgeOf(elements, JIA_YI), 'bend')).toBe(false)
   })
 
-  it('[LN-25] keeps every line of the test universe clear of every third node', () => {
-    const anchors = [node(entity('jia')), node(entity('geng')), node(group('guild')), pair(group('shop'), group('guild'))]
-    for (const groupBy of ['none', 'family', 'company', 'temple'] as const) {
-      for (const anchor of anchors) {
+  /** Every line of a map that passes through the circle of a third node, as Cytoscape draws it. */
+  function linesThroughNodes(elements: GraphElement[]): EdgeElement[] {
+    const edges = edgesOf(elements)
+    return edges.filter((edge) => {
+      // A pair with several lines and no bend has the fan of Cytoscape.
+      const sameEnds = edges.filter(
+        (other) => other.data.source === edge.data.source && other.data.target === edge.data.target,
+      )
+      const fan = (sameEnds.indexOf(edge) - (sameEnds.length - 1) / 2) * FAN_STEP
+      return clearanceOf(elements, edge, edge.data.bend ?? fan, true) < 0
+    })
+  }
+
+  it('[LN-25] keeps every line clear of every third node, with one node or group as the anchor', () => {
+    const all = selectVisible(snapshot, { versionId: 'novel', limit: 'all' })
+    for (const found of all.nodes) {
+      const anchor = node({ type: found.type, id: found.id })
+      for (const groupBy of ['none', 'family', 'company', 'temple'] as const) {
         for (const depth of [1, 2, 'all'] as const) {
           for (const lineMode of ['single', 'multiple'] as const) {
             const elements = build({ groupBy, anchor, depth, lineMode })
-            for (const edge of edgesOf(elements)) {
-              // In multiple mode, a pair with several lines and no bend has the fan of Cytoscape.
-              if (lineMode === 'multiple' && edge.data.bend === undefined) {
-                const sameEnds = edgesOf(elements).filter(
-                  (other) => other.data.source === edge.data.source && other.data.target === edge.data.target,
-                )
-                if (sameEnds.length > 1) continue
-              }
-              const where = `${edge.data.id}, ${groupBy}, ${JSON.stringify(anchor)}, depth ${depth}, ${lineMode}`
-              expect(clearanceOf(elements, edge), where).toBeGreaterThanOrEqual(4)
-            }
+            const where = `${found.id}, ${groupBy}, depth ${depth}, ${lineMode}`
+            expect(linesThroughNodes(elements).map((edge) => edge.data.id), where).toEqual([])
           }
         }
       }
     }
+  })
+
+  it('[LN-25] keeps every line clear of every third node, with a pair as the anchor, at the limit all', () => {
+    // Every pair of two nodes or groups of the test universe: 91 pairs, 4 groupings,
+    // depth 2 and all, both modes. A pair anchor puts two nodes or two frames at the
+    // centre, so more lines need a large bend. At a lower limit of the reader a few
+    // lines still have no clear bend: see the known gap of `LN-25` in `docs/edge-cases.md`.
+    const all = selectVisible(snapshot, { versionId: 'novel', limit: 'all' })
+    const refs = all.nodes.map((found): NodeRef => ({ type: found.type, id: found.id }))
+    let views = 0
+    let lines = 0
+    const through: string[] = []
+    refs.forEach((a, i) => {
+      for (const b of refs.slice(i + 1)) {
+        for (const groupBy of ['none', 'family', 'company', 'temple'] as const) {
+          for (const depth of [2, 'all'] as const) {
+            for (const lineMode of ['single', 'multiple'] as const) {
+              const elements = build({ groupBy, anchor: pair(a, b), depth, lineMode })
+              views += 1
+              lines += edgesOf(elements).length
+              for (const edge of linesThroughNodes(elements)) {
+                through.push(`${a.id}~${b.id}, ${groupBy}, depth ${depth}, ${lineMode}: ${edge.data.id}`)
+              }
+            }
+          }
+        }
+      }
+    })
+    expect(views).toBe(1456)
+    expect(lines).toBeGreaterThan(20000)
+    expect(through).toEqual([])
+  })
+})
+
+describe('buildElements: the place of the label of a line', () => {
+  const line = 'entity:a|entity:b'
+
+  it('[LN-28] keeps the label at the middle of the line when that place is free', () => {
+    const made = view(['a', 'b'], {}, [tie('a', 'b')])
+    const edge = edgeOf(buildAt(made, { 'entity:a': { x: 0, y: 0 }, 'entity:b': { x: 400, y: 0 } }), line)
+    expect(has(edge, 'label-moved')).toBe(false)
+    expect(edge.data.labelOffset).toBeUndefined()
+    expect(LABEL_PLACES).toEqual([0.5, 0.35, 0.65, 0.25, 0.75])
+  })
+
+  it('[LN-28] moves the label along the line when it would cover the name of a node', () => {
+    // The label `tie-a-b` is 81 wide and 16 high, 11 above the middle of the line:
+    // from y = -19 to -3. The name of `c` is there, from -22 to -6. The line itself is clear.
+    const made = view(['a', 'b', 'c'], {}, [tie('a', 'b')])
+    const positions = { 'entity:a': { x: 0, y: 0 }, 'entity:b': { x: 400, y: 0 }, 'entity:c': { x: 200, y: -40 } }
+    const edge = edgeOf(buildAt(made, positions), line)
+    expect(has(edge, 'bend')).toBe(false)
+    expect(has(edge, 'label-moved')).toBe(true)
+    // The next place is at 0.35 of the line: 140 from the centre of `a`, 125 from its edge.
+    expect(edge.data.labelOffset).toBe(125)
+  })
+
+  it('[LN-28] counts the label as a box from 19 above the line to 3 above it', () => {
+    const made = view(['a', 'b', 'c'], {}, [tie('a', 'b')])
+    const moved = (y: number) =>
+      has(
+        edgeOf(buildAt(made, { 'entity:a': { x: 0, y: 0 }, 'entity:b': { x: 400, y: 0 }, 'entity:c': { x: 200, y } }), line),
+        'label-moved',
+      )
+    // `c` under the line, with its top 6 under the line: the label is clear of it.
+    expect(moved(21)).toBe(false)
+    // `c` over the line. Its name ends 20 above the line: the label starts 1 under it.
+    expect(moved(-54)).toBe(false)
+    // 2 lower, the name ends 18 above the line, inside the label.
+    expect(moved(-52)).toBe(true)
+  })
+
+  it('[LN-28] moves the label of the second of two lines that cross at their middles', () => {
+    const made = view(['a', 'b', 'c', 'd'], {}, [tie('a', 'b'), tie('c', 'd')])
+    const elements = buildAt(made, {
+      'entity:a': { x: 0, y: 0 }, 'entity:b': { x: 400, y: 0 },
+      'entity:c': { x: 200, y: -200 }, 'entity:d': { x: 200, y: 200 },
+    })
+    // The lines choose in id order. The first keeps the middle.
+    expect(withClass(elements, 'label-moved')).toEqual(['entity:c|entity:d'])
+    expect(edgeOf(elements, 'entity:c|entity:d').data.labelOffset).toBe(125)
+  })
+
+  it('[LN-28] keeps the label at the middle when no place is free', () => {
+    // The line is 100 long and the label is 81 wide: at every place it covers `a` or `b`.
+    const made = view(['a', 'b'], {}, [tie('a', 'b')])
+    const edge = edgeOf(buildAt(made, { 'entity:a': { x: 0, y: 0 }, 'entity:b': { x: 100, y: 0 } }), line)
+    expect(has(edge, 'label-moved')).toBe(false)
+    expect(edge.data.labelOffset).toBeUndefined()
+  })
+
+  it('[LN-28] measures the place of the label along a curve', () => {
+    // `c` is on the line, so the line bends by -60. The label at the middle of the
+    // curve, at (200, -30), is free: the curve is clear of `c` and its name.
+    const made = view(['a', 'b', 'c'], {}, [tie('a', 'b')])
+    const positions = { 'entity:a': { x: 0, y: 0 }, 'entity:b': { x: 400, y: 0 }, 'entity:c': { x: 200, y: 18 } }
+    const edge = edgeOf(buildAt(made, positions), line)
+    expect(edge.data.bend).toBe(-60)
+    expect(has(edge, 'label-moved')).toBe(false)
   })
 })
 

@@ -1,4 +1,4 @@
-import type { Part } from './buildElements'
+import { FAN_STEP, type Part } from './buildElements'
 
 /**
  * The looks of the map (design 4.2). This file does not import Cytoscape: it gives plain
@@ -170,7 +170,7 @@ export const stylesheet: StyleRule[] = [
     style: {
       // Several lines between the same two nodes fan out. One line is straight.
       'curve-style': 'bezier',
-      'control-point-step-size': 48,
+      'control-point-step-size': FAN_STEP,
       width: (element) => {
         const parts = partsOf(element)
         const onlyMembership = parts.length === 1 && parts[0]?.kind === 'membership'
@@ -213,6 +213,9 @@ export const stylesheet: StyleRule[] = [
     selector: 'edge.bend',
     style: {
       'curve-style': 'unbundled-bezier',
+      // The bend is measured from the middle of the two node centres. `buildElements`
+      // checks the same curve. The default measures from the two node borders.
+      'edge-distances': 'node-position',
       'control-point-distances': (element) => Number(element.data('bend') ?? 0),
       'control-point-weights': 0.5,
     },
@@ -230,6 +233,26 @@ export const stylesheet: StyleRule[] = [
       width: 5,
       label: (element) => `＝${String(element.data('label') ?? '')}`,
     },
+  },
+  // The place of the label is taken: the label sits at another place along the line.
+  // Cytoscape can put only a source label at a free distance, so the label moves there.
+  {
+    selector: 'edge.label-moved',
+    style: {
+      label: '',
+      'source-label': 'data(label)',
+      'source-text-offset': (element) => Number(element.data('labelOffset') ?? 0),
+      'source-text-margin-y': -11,
+      'source-text-rotation': 'none',
+    },
+  },
+  {
+    selector: 'edge.label-moved.two-way-differs',
+    style: { 'source-label': (element) => `⇄ ${String(element.data('label') ?? '')}` },
+  },
+  {
+    selector: 'edge.label-moved.kind-same-person',
+    style: { 'source-label': (element) => `＝${String(element.data('label') ?? '')}` },
   },
   { selector: 'edge.private', style: { 'line-style': 'dashed', 'line-dash-pattern': [6, 4] } },
   {

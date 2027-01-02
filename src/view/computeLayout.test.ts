@@ -1283,6 +1283,86 @@ describe('computeLayout: the shape of a frame on the rings', () => {
     expectPolar(nameOfP, p.outer + 16, p.start + 0.25 * (p.end - p.start))
   })
 
+  /** Seven families, each inside the one before: `f1` is the outermost. */
+  const chainIds = ['f1', 'f2', 'f3', 'f4', 'f5', 'f6', 'f7']
+  const chainGroups = Object.fromEntries(chainIds.map((id) => [id, 'family' as const]))
+  const chainMembers = chainIds.slice(1).map((id, i) => [id, chainIds[i] ?? ''] as [string, string])
+
+  it('[GR-46] tries the places of a band in the order 1/2, 1/4, 3/4, 1/10, 9/10', () => {
+    // `x` is in `f7`, the innermost of 7 frames. All 7 bands have the same middle angle.
+    const view = made({
+      entities: ['z', 'x', 'y'],
+      groups: chainGroups,
+      ties: [['z', 'x'], ['z', 'y']],
+      members: [...chainMembers, ['x', 'f7']],
+    })
+    const { layout } = lay(view, node(entity('z')), 'all', 'family')
+    const partOf = (id: string): number => {
+      const band = bandOf(layout, id)
+      const port = need(layout.ports, id)
+      expect(radius(port), id).toBeCloseTo(band.outer + 16, 6)
+      const full = 2 * Math.PI
+      const turned = (((Math.atan2(port.y, port.x) - band.start) % full) + full) % full
+      return turned / (band.end - band.start)
+    }
+    // The innermost frame chooses first. Each frame takes the first place that is 70 or
+    // more from every name placed before it.
+    const parts = chainIds.map((id) => Number(partOf(id).toFixed(6)))
+    expect(parts).toEqual([0.9, 0.1, 0.9, 0.1, 0.75, 0.25, 0.5])
+    // `f6` takes 1/4: it is 75.5 from the name of `f7`. Its middle is only 18 away.
+    expect(distance(need(layout.ports, 'f6'), need(layout.ports, 'f7'))).toBeGreaterThanOrEqual(70)
+    expect(distance(need(layout.ports, 'f6'), need(layout.ports, 'f7'))).toBeLessThan(76)
+    // `f3` does not take 1/10: there it is 30.7 from the name of `f4`, under 70.
+    const f3 = bandOf(layout, 'f3')
+    const tenth = f3.start + 0.1 * (f3.end - f3.start)
+    const atTenth = { x: (f3.outer + 16) * Math.cos(tenth), y: (f3.outer + 16) * Math.sin(tenth) }
+    expect(distance(atTenth, need(layout.ports, 'f4'))).toBeGreaterThan(30)
+    expect(distance(atTenth, need(layout.ports, 'f4'))).toBeLessThan(70)
+  })
+
+  it('[GR-46] tries the places of a circle in the order top, bottom, right, left, and then takes the clearest', () => {
+    // The anchor `a` is alone in `f7`, the innermost of 7 frames. Every frame is a circle
+    // round the anchor: radius 50, 68, and 86 for the other five.
+    const view = made({ entities: ['a'], groups: chainGroups, members: [...chainMembers, ['a', 'f7']] })
+    const { layout } = lay(view, node(entity('a')), 'all', 'family')
+    const ports = Object.fromEntries(
+      chainIds.map((id) => {
+        const port = need(layout.ports, id)
+        return [id, [Math.round(port.x), Math.round(port.y)]]
+      }),
+    )
+    expect(ports).toEqual({
+      f7: [0, -66], // the top
+      f6: [0, 84], // the top is 18 from the name of `f7`: the bottom
+      f5: [102, 0], // the right
+      f4: [-102, 0], // the left
+      // No place is clear any more. `f3`: the top is 36 from `f7`, the bottom 18 from
+      // `f6`, the right and the left 0 from `f5` and `f4`. The top is the clearest.
+      f3: [0, -102],
+      // `f2`: the top is 0 from `f3`, the bottom 18 from `f6`. The bottom is the clearest.
+      f2: [0, 102],
+      // `f1`: every place is 0 from a name. The first of the list stays: the top.
+      f1: [0, -102],
+    })
+  })
+
+  it('[GR-36] measures the width of a place on the lowest ring of the frame, not on ring 1', () => {
+    // `b` is level 2, so the frame `fam` has no node on ring 1. Ring 2 is at 360.
+    const view = made({
+      entities: ['a', 'u', 'b', 'w'],
+      groups: { fam: 'family' },
+      ties: [['a', 'u'], ['u', 'b'], ['u', 'w']],
+      members: [['b', 'fam']],
+    })
+    const { layout, levels } = lay(view, node(entity('a')), 'all', 'family')
+    expect(levels.get('entity:b')).toBe(2)
+    const band = bandOf(layout, 'fam')
+    expect([band.inner, band.outer]).toEqual([310, 410])
+    // A place is 120 wide at 360: `2 × asin(60 / 360)`. Measured at 180 it would be twice as wide.
+    expect(band.end - band.start).toBeCloseTo(1.3 * 2 * Math.asin(60 / 360), 6)
+    expect(band.end - band.start).toBeLessThan(1.3 * PLACE * 0.6)
+  })
+
   it('[GR-46] keeps the names of every two frames of the test universe apart', () => {
     for (const groupBy of ['family', 'company', 'temple'] as const) {
       for (const anchor of [jia, node(entity('geng')), node(group('guild')), shopGuild]) {

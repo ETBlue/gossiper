@@ -1589,6 +1589,7 @@ the chosen kind (design 4.2).
   | `GR-36` | Hand-made, the first `LY-08` data, depth `'all'`, `groupBy: 'family'`: a frame on one ring only. "A place" below is `2 × asin(60 / 180)`, 38.94 degrees. | `shapes.get('fam-1')` is a band around `(0, 0)`: `inner` 130, `outer` 230, from 1.15 places before the angle 0 to 1.15 places after it, and no `hub`. That is under 90 degrees of its share of 180. `b1` and `b2` are half a place before and after the angle 0. Its point is `(246, 0)`. The band of `fam-2` is the same around the angle `π`. `shapes` and `ports` have the keys `fam-1`, `fam-2`, in this order. |
   | `GR-36` | Hand-made: anchor `a` with claims to `b`, `c` and `d`. Only `b` is in `fam-1`. A frame with one node. | The weights are 1.4 and 2. `b` is in the middle of the share of `fam-1`, at the angle `-π/2 + 1.4π / 3.4`. The band: 130 to 230, 0.65 of a place on each side of `b`. Its point is 246 from `(0, 0)` at the angle of `b`. |
   | `GR-36` | Hand-made: anchor `a` with claims to `b1` to `b9`, all in `fam-1`. A frame that takes the whole ring. | 9.4 places are more than the circle. `start` is `-π/2` and `end - start` is `2π` exactly: the band is not moved inward. 130 to 230. Its point is `(0, 246)`. `b1` is at the angle `-π/2 + 1.4π / 9.4`. |
+  | `GR-36` | Hand-made: `a` has a claim to `u`, and `u` to `b` and `w`. Only `b` is in `fam`. The frame has no node on ring 1. | The band goes from 310 to 410, and it is `1.3 × 2 × asin(60 / 360)` wide: the place is measured on ring 2. |
   | `GR-36` | Hand-made: `b1` to `b5` in `fam-1`, and `c` with no frame. A band wider than 180 degrees. | One band of 5.3 places, around the middle of the share of `fam-1`. |
   | `GR-36` | Test universe, `groupBy: 'none'`. Then every mix of `family`, `company`, `temple` with the anchors `jia`, group `guild` and the pair `shop`, `guild`. | No shape and no port in the individual view. In each framed view `shapes` has the keys of `frames`, and the checks of the `LY-29` row below hold. |
   | `GR-37` | The `GR-35` data, anchor `z`: nesting three deep | `t`: 94 to 266. `a`: 112 to 248. `c` and `a-b`: 130 to 230. `t` has 4.6 places around the bottom. From its start, in places: `t` 0.05 to 4.55, `a` 0.25 to 2.95, `c` 1.45 to 2.75, `a-b` 3.05 to 4.35. `c` is inside `a`, `a` and `a-b` are inside `t`, and `a` ends before `a-b` starts. |
@@ -1609,6 +1610,8 @@ the chosen kind (design 4.2).
   | `GR-45` | Hand-made: `f1` holds `f2`, which holds `f3`, which holds `f4`, which holds `x`. Anchor `z` with a claim to `x`. | The pads of `f4`, `f3`, `f2`, `f1` are 50, 68, 86, 86. The side of `f2` is 0.2 of a place inside the side of `f1`. |
   | `GR-45` | Hand-made: anchor group `t` holds `y` and `f1`. `f1` to `f4` are nested as above, and `f4` holds `x`. | `y` `(0, -75)`, `x` `(0, 75)`: the side room is 30, not 40. The sides of `f3` and `f4` are both 30 inside the slot of `x`, and the side of `f1` is 10 inside it. |
   | `GR-46` | Hand-made: `p` holds only the frame `c`, which holds `x`. `y` has no frame. Anchor `z`. | Both bands have the same middle angle. The point of `c` is at its middle. The point of `p` is at 1/4 of its range, 70 or more from the point of `c`. |
+  | `GR-46` | Hand-made: `f1` to `f7`, each inside the one before, and `x` in `f7` on ring 1 | From `f1` to `f7` the names are at 9/10, 1/10, 9/10, 1/10, 3/4, 1/4 and 1/2 of the band. `f6` at 1/4 is 75.5 from `f7`. `f3` at 1/10 would be 30.7 from `f4`, so it takes 9/10. |
+  | `GR-46` | The same 7 frames round the anchor `a`, which is alone in `f7` | `f7` top `(0, -66)`, `f6` bottom `(0, 84)`, `f5` right, `f4` left. Then no place is clear: `f3` top (36 from `f7`, the clearest), `f2` bottom (18 from `f6`), `f1` top (every place is 0 away, the first stays). |
   | `GR-46` | Test universe: `family`, `company` and `temple`, with the anchors `jia`, `geng`, group `guild` and the pair `shop`, `guild`, at limit 1 and limit all, depth 2 | No two names of frames that hold a node are closer than 40 across and 22 down at the same time. |
   | `GR-47` | The `GR-39` row with `guild`, and the `GR-37` row with the anchor group `p` | `shop`: `inner` is 0, because 27.78 is under 30. `q`: `inner` is 93.72. |
   | `LY-29` | Hand-made: `b` is in `fam-1` and has a claim to the anchor `a`. `c` has a claim to `a` and to 20 more nodes, which have no frame. | The weights are 1.4 and 20. `rings.get(1)` is `45 / sin(π / 21.4)`, about 307.6, and `rings.get(2)` is 180 more. The band of `fam-1` is 1.3 places wide. |
@@ -1850,21 +1853,51 @@ node. No element has `data.parent`, because Cytoscape reads that as a compound n
     | `band` of 360 degrees | Two circles, outer and inner. The fill rule `evenodd` leaves the hole open. With `inner` 0, or with a `hub`: one circle. |
     | `band` with `inner` 0 | The two sides meet at the centre. |
     | `band` with `hub` | After the outer arc, a side to the hub circle at `end`. Then the hub circle clockwise to `start`: round the side of the anchor that the band does not cover. That is the long way for a band under 180 degrees, and the short way for a band over 180 degrees. |
-15. **A line never passes through a third node** (`LN-25`). A line is drawn from the
-    position of its source to the position of its target. The obstacles are all other
-    drawn nodes: a node reaches half of its `size`, the name tag of a frame reaches 11,
-    and an empty frame reaches half of its shorter side. A line is clear when it stays
-    4 or more from the edge of every obstacle. A straight line that is not clear gets
-    the class `bend` and `data.bend`: it is a curve with one control point, `bend` from
-    the middle of the straight line, at a right angle to it. A positive value is on the
-    side that is clockwise from the direction source to target. The values are tried in
-    the order of `BEND_STEPS`: 60, -60, 120, -120, 180, -180, 240, -240. The first one
-    that makes the curve clear is used. When none is clear, the one that is furthest
-    from an obstacle is used. Several lines of one pair (multiple mode) are checked
-    together: line i of n has the offset `(i - (n - 1) / 2) × 48`, in edge id order.
-    When every line of the pair is clear with its offset alone, none gets a bend and
-    Cytoscape fans them out. If not, every line of the pair gets `bend` = the chosen
-    value plus its offset. The curve is checked as 24 straight pieces.
+15. **A line bends off a third node** (`LN-25`). The rule tries a fixed list of bends.
+    It does not promise a clear line. A line is checked from the position of its source
+    to the position of its target.
+
+    | Obstacle | Shape |
+    |---|---|
+    | A plain node | A circle: half of its `size`. |
+    | The name under a plain node | A box: 13 wide for each character, 16 high. Its middle is 11 under the edge of the node. |
+    | An empty frame | Its whole box, from `data.shape`. |
+    | The name tag of a frame | A box: 13 for each character plus 14 wide, 22 high. |
+
+    The things of the two ends of the line are not obstacles. A node that is not on the
+    map is not an obstacle. A line is clear when it stays 4 or more from every obstacle.
+    A straight line that is not clear gets the class `bend` and `data.bend`: a curve with
+    one control point, `bend` from the middle of the two node centres, at a right angle
+    to the straight line. A positive value is on the side that is clockwise from the
+    direction source to target. The values of `BEND_STEPS` are tried in order: 60, -60,
+    120, -120, and so on up to 480, -480 (16 values).
+
+    | Step | Which bend |
+    |---|---|
+    | 1 | The first that is clear of every obstacle. |
+    | 2 | When there is none: the first that is clear of every plain node and every empty frame. The line then passes through a name or a name tag. |
+    | 3 | When there is none: the one that stays furthest from a plain node or an empty frame. Of two that are as far, the one that comes first. |
+
+    Several lines of one pair (multiple mode) are checked together: line i of n has the
+    offset `(i - (n - 1) / 2) × FAN_STEP` (48), in edge id order. When every line of the
+    pair is clear with its offset alone, none gets a bend and Cytoscape fans them out.
+    If not, every line of the pair gets `bend` = the chosen value plus its offset. The
+    curve is checked as 24 straight pieces. The stylesheet sets
+    `edge-distances: node-position` on a line with the class `bend`, so Cytoscape
+    measures the bend from the same middle as this check. Its default measures from the
+    two node borders, which is another curve. `control-point-step-size` is `FAN_STEP`.
+17. **The place of the label of a line** (`LN-28`). After the bends are set, every line
+    chooses a place for its label, in edge id order. The label is a box: 11 wide for
+    each character (2 more for the mark `⇄`, 1 more for `＝`) plus 4, 16 high, with its
+    middle 11 above the line. The places are shares of the line from its source, in
+    the order of `LABEL_PLACES`: 0.5, 0.35, 0.65, 0.25, 0.75. The point is taken on the
+    line as it is drawn: with its bend, or with its offset in the fan of its pair. A
+    place is free when the box covers no obstacle of rule 15 (here the things of the
+    two ends count too) and no label that was placed before. The first free place is
+    used. When none is free, the label stays at 0.5. At 0.5 nothing is added. At another
+    share the line gets the class `label-moved` and `data.labelOffset`: the length of
+    the drawn line × the share, minus the reach of the source (half of its size), as a
+    whole number.
 16. **The box of the map and the fit** (`viewBox.ts`, pure, `GR-48`). `framesOf` lists
     the frames in drawing order. `boxOf` gives the box around every node, with 24 of
     room for its name, and every frame shape. A band counts only for the part of the
@@ -1888,7 +1921,8 @@ draws the parts of an edge with these colours.
 | class `two-way-differs` | the mark `⇄` before the label, and no arrow |
 | an arrow | the colour of the part at that end of the line. The arrow does not take the colours of the parts by itself (Task 12, question 5). |
 | a label of a line | level, not turned with the line, on a solid background, 11 above the middle of the line. On the line it would hide a coloured part (Task 12, question 5). Several lines of one pair are 48 apart, so their labels do not cover each other. |
-| class `bend` | a curve with one control point: `curve-style: unbundled-bezier`, `control-point-distances` from `data.bend`, `control-point-weights` 0.5 |
+| class `label-moved` | The label at the middle is empty. The same text is the `source-label`, at `source-text-offset` = `data.labelOffset`, level, 11 above the line. Cytoscape can put only a source or a target label at a free distance. |
+| class `bend` | a curve with one control point: `curve-style: unbundled-bezier`, `control-point-distances` from `data.bend`, `control-point-weights` 0.5, `edge-distances: node-position` |
 | a frame with the shape `empty` | The name tag has the size of the box, no fill and no border, whatever its classes. The frame layer draws the dashed box. Every other frame has a white tag with a border. |
 | class `empty` | the text of `strings.emptyGroup` under the name (Task 16) |
 | class `bare` | a small empty frame of a fixed size, 76 × 48, with its name and no text. The look is decided by the shape `empty`, not by this class (`GR-50`) |
@@ -1994,9 +2028,19 @@ A part with `ended: true` has the grey colour.
   | `GR-42` | `groupBy: 'company'` | The frame nodes of `guild` and `shop` have the position `layout.ports` gives and the `data.shape` `layout.shapes` gives, and both shapes are bands. The two ends of the edge `group:guild\|group:shop` have different positions. No element has `data.parent`. `temple` and `yi` have no `data.shape`. |
   | `GR-41` | Hand-made, the `GR-41` data of Task 11 | No node has a holder. 2 membership edges: `entity:a\|group:fam-1` and `entity:b\|group:fam-2`. Both families have the class `bare`. `a` and `b` have the class `anchor`. |
   | `LN-23` | Multiple mode. `selected` is `entity:jia\|entity:yi#address`, then `entity:jia\|entity:yi`. Then single mode with the first value. | First: only the address edge has the class `selected`. Then: all 3 edges of the pair. Single mode: the one edge of the pair. |
-  | `LN-25` | Hand-made layout: `a` `(0, 0)`, `b` `(200, 0)`, one line `a`, `b`. `c` at `(100, 20)`, then `(100, 18)`, then `(100, 0)`. Then `c` `(100, 0)`, `d` `(100, 30)`, `e` `(100, -30)`. | No bend (the edge of `c` is 5 away). Then `bend` -60. Then 60, also when the claim is written from `b` to `a`. Then 120. |
+  | `LN-25` | Hand-made layout: `a` `(0, 0)`, `b` `(200, 0)`, one line `a`, `b`. `c` at `(100, 20)`, then `(100, 18)`, then `(100, 0)`. Then `c` `(100, 0)`, `d` `(100, 30)`, `e` `(100, -30)`. | No bend (the edge of `c` is 5 away). Then `bend` -60. Then, with `c` at `(100, -9.5)` so that both sides are clear: 60, also when the claim is written from `b` to `a`. Then -120: with 120 the line passes through the name of `d`. |
   | `LN-25` | The same with two lines of the pair in multiple mode and `c` at `(100, 0)`. Then `c` at `(100, 90)`. | `bend` 96 and 144, in edge id order: around 60 the nearer line is 3 from `c`. Then no bend. |
-  | `LN-25` | Test universe, depth 2. Then the anchors `jia`, `geng`, group `guild` and the pair `shop`, `guild`, with every grouping, depth 1, 2 and all, and both modes. | `entity:ji\|group:guild` and `entity:bing\|entity:yi` have the class `bend`. `entity:jia\|entity:yi` does not. Then: every line, straight or curved, stays 4 or more from every third node. |
+  | `LN-25` | `c` at `(100, -20)`: its name is on the line. Then a name of 3 characters beside a line from top to bottom. | `bend` 60. Then: no bend when the line is 4 beside the name, a bend when it is 2 beside it. |
+  | `LN-25` | `b` right under `a` | No bend: the line may pass through the name of its own end. |
+  | `LN-25` | `c` is known but has no position. Then `c` at `(100, 0)`. | No bend, and no node `c`. Then a bend. |
+  | `LN-25` | An empty frame of 240 × 140 round `(0, 0)`, and a line at x = 100. Then a frame of 76 × 48 beside the line, and under a level line. | A bend, though the line is 30 outside a circle of radius 70. Then: no bend at 4 from the box, a bend at 3, for the width and for the height. |
+  | `LN-25` | The name tag `guild` of a band, beside a line | The tag is 79 wide. No bend at 4 from it, a bend at 3. |
+  | `LN-25` | A wall of 12 nodes, 49 apart, with their names between them | `bend` 300 (step 2): the line passes through a name, 4.5 from the nearest circle. Step 3 alone would give -300. |
+  | `LN-25` | A wall of 19 circles that touch, with one gap of 3 at y = 90 | `bend` 180 (step 3): the only bend that passes through no node. Its clearance is between 0 and 4. |
+  | `LN-25` | Multiple mode, two lines of one pair, `c` at `(100, 30)` | Both lines bend: the straight line is clear, but the line of the fan at 24 is 3 from `c`. In single mode: no bend. |
+  | `LN-25` | Test universe, depth 2 | `entity:ji\|group:guild` and `entity:bing\|entity:yi` have the class `bend`. `entity:jia\|entity:yi` does not. |
+  | `LN-25` | Test universe, limit all: each of the 14 nodes and groups as the anchor, with every grouping, depth 1, 2 and all, and both modes. Then each of the 91 pairs, depth 2 and all. | No line, as Cytoscape draws it, passes through the circle of a third node. 1456 views for the pairs. |
+  | `LN-28` | Hand-made layout: `a` `(0, 0)`, `b` `(400, 0)`. Then `c` at `(200, -40)`. Then a second line from `(200, -200)` to `(200, 200)`. Then `b` at `(100, 0)`. Then `c` at `(200, 18)`. | No class. Then `label-moved` and `labelOffset` 125, and no bend. Then only the second line moves its label, to 125. Then no class: no place is free. Then `bend` -60 and the label stays at the middle of the curve. |
   | `LN-26` | Hand-made. Single mode: a relationship with the tone positive and a thought with the tone negative. Then a relationship with no tone. Multiple mode: two thoughts with the tones positive and positive, positive and negative, positive and none. | `tone-positive`, then no tone class. Then `tone-positive`, none, none. |
   | `LY-07` | Hand-made: frames `z-parent`, `a-child` (inside `z-parent`) and `m-other`. Then entities given as `c`, `a`, `b`, and claims `z-claim`, `m-claim`, `a-claim` on one pair. | Frames: `m-other`, `z-parent`, `a-child`: by depth, then by id. Nodes `a`, `b`, `c`. `claimIds`: `a-claim`, `m-claim`, `z-claim`. |
   | `LY-22` | Hand-made: group `g` has no member and is level 1 | Individual view: the class `group` only. Framed view: `frame` and `bare`. No `empty`. |
@@ -2036,15 +2080,17 @@ A part with `ended: true` has the grey colour.
   | `LN-24` | 2 parts, then 2 parts with the first one ended | `positions` is `0 50 50 100`. The ended part is grey, and so is `sourceColor`. |
   | `LN-24` | Every colour key of the table above | Each has a colour. No two are the same, and none is the "ended" grey. |
   | `GR-50` | The rules `node.frame` and `node.frame.anchor`, with the shape `empty` (240 × 140) and with the shape `circle` | Shape `empty`: `background-opacity` 0, `border-width` 0 in both rules, width 240, height 140. Shape `circle`: 1, 1 and 2.5, height 22, and the width `13 × characters + 14`. No selector names `.bare` or `.empty`. |
+  | `LN-28` | The rules `edge.label-moved`, with `two-way-differs` and with `kind-same-person` | `label` is empty. `source-label` is the label, with its mark. The offset comes from `data.labelOffset`. The rule comes after the two rules that write a mark into `label`. |
   | `LN-27` | The rule `edge` | `text-rotation` `none`, `text-background-opacity` 1, `text-margin-y` -11 |
-  | `LN-25` | The rule `edge.bend` | `unbundled-bezier`, the distance from `data.bend`, the weight 0.5. It comes after the rule `edge`. |
+  | `LN-25` | The rule `edge.bend` | `unbundled-bezier`, the distance from `data.bend`, the weight 0.5, `edge-distances` `node-position`. It comes after the rule `edge`. |
+  | `LN-25` | The rule `edge` | `control-point-step-size` is `FAN_STEP`, which is 48. |
 
   Tests for `viewBox.ts`:
 
   | Case ID | Case | Expected |
   |---|---|---|
   | `GR-48` | `framesOf` with two frames, two nodes and a line | The two frames, in order, with their classes |
-  | `GR-48` | `boxOf` with two nodes of size 30. With a band from 0 to 90 degrees. With a band from -45 to 45 degrees. With a hub. With a circle, with an empty frame, with only a line, with nothing. | `-39, -39` to `139, 89`. Only the quarter the band covers. `x2` is the outer radius. The hub circle counts. The shapes as they are. Undefined for the last two. |
+  | `GR-48` | `boxOf` with two nodes of size 30. With a band from 0 to 90 degrees. With a band from -45 to 45 degrees. With bands from 6 to 186 degrees, from -174 to -6 degrees, and of 360 degrees. With a hub. With a circle, with an empty frame, with only a line, with nothing. | `-39, -39` to `139, 89`. Only the quarter the band covers. `x2` is the outer radius. The hub circle counts. The shapes as they are. Undefined for the last two. |
   | `GR-48` | `sameBox` | True for the same box and for a difference of 0.4. False for a difference of 1, and for one missing box. |
   | `GR-48` | `fitOf` with a box of 1000 × 500 in 1080 × 800, a box of 1000 × 1000 in 580 × 2000, a tiny box, and windows of 60, 80 and 0 | Zoom 1 with the pan `(40, 150)`. Zoom 0.5. Zoom 1.5. Zoom 0.1, never 0 or less. |
 

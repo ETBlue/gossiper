@@ -50,6 +50,24 @@ describe('viewBox', () => {
     expect(fan?.x1).toBeCloseTo(100 * Math.SQRT1_2, 6)
     expect(fan?.y1).toBeCloseTo(-300 * Math.SQRT1_2, 6)
     expect(fan?.y2).toBeCloseTo(300 * Math.SQRT1_2, 6)
+    // A band from about 6 to 186 degrees: it reaches its outer radius at 90 and at 180
+    // degrees. It does not reach it at 0 degrees, which is just outside the band.
+    const lower: FrameShape = { shape: 'band', centre: origin, start: 0.1, end: Math.PI + 0.1, inner: 100, outer: 300 }
+    const half = boxOf([{ ...frame('group:f', lower), position: { x: 0, y: 200 } }])
+    expect(half?.y2).toBeCloseTo(300, 6)
+    expect(half?.x1).toBeCloseTo(-300, 6)
+    expect(half?.x2).toBeCloseTo(300 * Math.cos(0.1), 6)
+    expect(half?.y1).toBeCloseTo(300 * Math.sin(Math.PI + 0.1), 6)
+    // A band that starts before -90 degrees: negative quarter turns count too.
+    const upper: FrameShape = { shape: 'band', centre: origin, start: -Math.PI + 0.1, end: -0.1, inner: 100, outer: 300 }
+    const top = boxOf([{ ...frame('group:f', upper), position: { x: 0, y: -200 } }])
+    expect(top?.y1).toBeCloseTo(-300, 6)
+    expect(top?.y2).toBeCloseTo(-100 * Math.sin(0.1), 6)
+    expect(top?.x2).toBeCloseTo(300 * Math.cos(0.1), 6)
+    // The whole ring: all four sides.
+    const ring: FrameShape = { shape: 'band', centre: origin, start: -Math.PI / 2, end: 1.5 * Math.PI, inner: 100, outer: 300 }
+    const whole = boxOf([{ ...frame('group:f', ring), position: { x: 0, y: 0 } }])
+    expect([whole?.x1, whole?.y1, whole?.x2, whole?.y2].map((side) => Math.round(side ?? 0))).toEqual([-300, -300, 300, 300])
     // A band that starts at a circle round the anchor: the circle counts too.
     const hub = boxOf([{ ...frame('group:f', { ...right, inner: 50, hub: 50 }), position: { x: 200, y: 0 } }])
     expect(hub?.x1).toBeCloseTo(-50, 6)
