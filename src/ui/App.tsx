@@ -5,26 +5,25 @@ import { loadSnapshot } from '../loadSnapshot'
 import type { Snapshot } from '../model/snapshot'
 import { importance, interactionStrength } from '../view/computed'
 import { computeLayout } from '../view/computeLayout'
-import { computeLevels, type Anchor } from '../view/computeLevels'
+import { computeLevels } from '../view/computeLevels'
 import { selectVisible, type Visible } from '../view/selectVisible'
+import { resolveAnchor } from '../state/settings'
+import { useSettings } from '../state/useSettings'
 import type { DevView } from './devView'
-
-const DEFAULT_UNIVERSE = 'test-universe'
+import { strings } from './strings'
 
 type Loaded = { snapshot?: Snapshot; error?: string }
 /** The settings from the address, and the hand-made map when the address asks for one. */
 type Dev = { view: DevView; demo?: Visible }
 
 /**
- * The map of one universe, with fixed settings: the default version with no limit, the
- * default anchor, depth 2, single line mode and the individual view. PR F adds the
- * controls. Until then the development server reads a few settings from the address
- * (`devView.ts`).
+ * The map of one universe. The settings come from the address of the page
+ * (`useSettings`). The reader's limit is `'all'` until Task 16 adds its control.
  */
 export default function App() {
-  const universeId = new URLSearchParams(window.location.search).get('u') ?? DEFAULT_UNIVERSE
+  const [settings, update] = useSettings()
+  const { universeId } = settings
   const [loaded, setLoaded] = useState<Loaded>({})
-  const [selected, setSelected] = useState<string | undefined>()
   // The development settings are loaded only by the development server. The built app
   // does not hold `devView.ts`.
   const [devState, setDevState] = useState<Dev | undefined>(import.meta.env.DEV ? undefined : { view: {} })
@@ -55,37 +54,42 @@ export default function App() {
   }, [universeId])
 
   const { snapshot, error } = loaded
-  const elements = useMemo(() => {
-    if (!snapshot || !devState) return []
+  const view = useMemo(() => {
+    if (!snapshot || !devState) return undefined
     const { view: dev, demo } = devState
     const version = snapshot.versions.find((each) => each.isDefault) ?? snapshot.versions[0]
-    if (!version) return []
+    if (!version) return undefined
     const visible = demo ?? selectVisible(snapshot, { versionId: version.id, limit: dev.limit ?? 'all' })
-    const defaultAnchor: Anchor = {
-      type: 'node',
-      ref: { type: 'entity', id: demo ? 'a' : snapshot.defaultAnchor },
-    }
-    const anchor = dev.anchor ?? defaultAnchor
-    const levels = computeLevels(visible, anchor, dev.depth ?? 2)
-    return buildElements({
+    const { anchor, replaced } = resolveAnchor(visible, settings.anchor, demo ? 'a' : snapshot.defaultAnchor)
+    if (anchor === null) return { replaced, elements: undefined }
+    const levels = computeLevels(visible, anchor, settings.depth)
+    const elements = buildElements({
       visible,
       levels,
-      layout: computeLayout(visible, levels, anchor, dev.groupBy ?? 'none'),
-      lineMode: dev.lineMode ?? 'single',
-      kinds: [],
-      certainties: [],
+      layout: computeLayout(visible, levels, anchor, settings.groupBy),
+      lineMode: settings.lineMode,
+      kinds: settings.kinds,
+      certainties: settings.certainties,
       strength: interactionStrength(visible),
       importance: importance(visible),
-      selected: selected ?? dev.selected,
+      ...(settings.selected === null ? {} : { selected: settings.selected }),
     })
-  }, [snapshot, devState, selected])
+    return { replaced, elements }
+  }, [snapshot, devState, settings])
 
   if (error !== undefined) return <p className="app-message" role="alert">{error}</p>
-  if (!snapshot || !devState) return <p className="app-message">載入中…</p>
+  if (!snapshot || !view) return <p className="app-message">{strings.loading}</p>
+  // The only case where nothing is drawn: the reader may see no entity at all.
+  if (!view.elements) return <p className="app-message" role="status">{strings.nothingToShow}</p>
   return (
-    <GraphCanvas
-      elements={elements}
-      onSelect={(target) => setSelected(target === null ? undefined : target.type === 'node' ? target.key : target.id)}
-    />
+    <>
+      {view.replaced && <p className="app-notice" role="status">{strings.anchorReplaced}</p>}
+      <GraphCanvas
+        elements={view.elements}
+        onSelect={(target) =>
+          update({ selected: target === null ? null : target.type === 'node' ? target.key : target.id })
+        }
+      />
+    </>
   )
 }
