@@ -1,9 +1,10 @@
 import cytoscape from 'cytoscape'
 import { useEffect, useMemo, useRef } from 'react'
-import type { FrameShape, Point } from '../view/computeLayout'
+import type { FrameShape } from '../view/computeLayout'
 import type { GraphElement } from './buildElements'
 import { frameAt, framePath } from './framePath'
 import { FRAME_COLOR, FRAME_FILL, SELECTED_COLOR, stylesheet } from './style'
+import { boxOf, fitOf, framesOf, MIN_ZOOM, sameBox, type Box } from './viewBox'
 
 export type SelectTarget = { type: 'node'; key: string } | { type: 'edge'; id: string } | null
 
@@ -14,48 +15,6 @@ type Props = {
 }
 
 const MOVE_MS = 400
-const FIT_PADDING = 40
-/** Room for the name under a node. */
-const LABEL_ROOM = 24
-const MAX_ZOOM = 1.5
-
-type Frame = { key: string; shape: FrameShape; classes: string[] }
-
-/** The frames of the map, in drawing order: a frame comes before the frames nested in it. */
-function framesOf(elements: GraphElement[]): Frame[] {
-  const frames: Frame[] = []
-  for (const element of elements) {
-    if (element.group === 'nodes' && element.data.shape) {
-      frames.push({ key: element.data.id, shape: element.data.shape, classes: element.classes.split(' ') })
-    }
-  }
-  return frames
-}
-
-type Box = { x1: number; y1: number; x2: number; y2: number }
-
-/** The box around everything that is drawn: every node with its name, and every frame. */
-function boxOf(elements: GraphElement[]): Box | undefined {
-  const box: Box = { x1: Infinity, y1: Infinity, x2: -Infinity, y2: -Infinity }
-  const add = (centre: Point, halfWidth: number, halfHeight: number) => {
-    box.x1 = Math.min(box.x1, centre.x - halfWidth)
-    box.x2 = Math.max(box.x2, centre.x + halfWidth)
-    box.y1 = Math.min(box.y1, centre.y - halfHeight)
-    box.y2 = Math.max(box.y2, centre.y + halfHeight)
-  }
-  for (const element of elements) {
-    if (element.group !== 'nodes') continue
-    const { shape } = element.data
-    if (shape?.shape === 'band') add(shape.centre, shape.outer, shape.outer)
-    else if (shape?.shape === 'circle') add(shape.centre, shape.radius, shape.radius)
-    else if (shape?.shape === 'empty') add(shape.centre, shape.width / 2, shape.height / 2)
-    if (element.position) {
-      const half = element.data.size / 2 + LABEL_ROOM
-      add(element.position, half, half)
-    }
-  }
-  return Number.isFinite(box.x1) ? box : undefined
-}
 
 /**
  * The map. This is the only file that touches Cytoscape.
@@ -71,6 +30,8 @@ export function GraphCanvas({ elements, onSelect }: Props) {
   const graph = useRef<cytoscape.Core | null>(null)
   /** False until the first elements are placed. The first placing has no animation. */
   const placed = useRef(false)
+  /** The box that the view was last fitted to. */
+  const fitted = useRef<Box | undefined>(undefined)
   // The newest values, for the handlers that are set only once.
   const latest = useRef({ elements, onSelect })
   useEffect(() => {
@@ -88,11 +49,12 @@ export function GraphCanvas({ elements, onSelect }: Props) {
       style: stylesheet as unknown as cytoscape.StylesheetJson,
       layout: { name: 'preset' },
       maxZoom: 3,
-      minZoom: 0.1,
+      minZoom: MIN_ZOOM,
       autoungrabify: true,
     })
     graph.current = cy
     placed.current = false
+    fitted.current = undefined
 
     const follow = () => {
       const pan = cy.pan()
@@ -145,6 +107,10 @@ export function GraphCanvas({ elements, onSelect }: Props) {
           })
           continue
         }
+        // Replace the data: a field that the new data does not have goes away.
+        const old = Object.keys(found.data() as Record<string, unknown>)
+        const gone = old.filter((name) => !(name in element.data))
+        if (gone.length > 0) found.removeData(gone.join(' '))
         found.data({ ...element.data })
         found.classes(element.classes)
         if (element.group === 'nodes' && element.position) {
@@ -154,22 +120,17 @@ export function GraphCanvas({ elements, onSelect }: Props) {
       }
     })
 
-    // Fits the view to where everything will be, with some room around it.
+    // Fits the view to where everything will be, with some room around it. Only when
+    // the box of the map changes: a click does not move the map, so the reader keeps the
+    // pan and the zoom.
     const box = boxOf(elements)
     if (box) {
-      const width = Math.max(box.x2 - box.x1, 1)
-      const height = Math.max(box.y2 - box.y1, 1)
-      const zoom = Math.min(
-        MAX_ZOOM,
-        (cy.width() - 2 * FIT_PADDING) / width,
-        (cy.height() - 2 * FIT_PADDING) / height,
-      )
-      const pan = {
-        x: (cy.width() - zoom * (box.x1 + box.x2)) / 2,
-        y: (cy.height() - zoom * (box.y1 + box.y2)) / 2,
+      if (!sameBox(box, fitted.current)) {
+        const fit = fitOf(box, cy.width(), cy.height())
+        if (first) cy.viewport(fit)
+        else cy.stop().animate(fit, { duration: MOVE_MS })
+        fitted.current = box
       }
-      if (first) cy.viewport({ zoom, pan })
-      else cy.stop().animate({ zoom, pan }, { duration: MOVE_MS })
       placed.current = true
     }
   }, [elements])

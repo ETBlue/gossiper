@@ -6,6 +6,7 @@ import { Snapshot, type SnapshotClaim, type SnapshotName } from '../model/snapsh
 import { computeLevels, type Anchor, type Depth } from './computeLevels'
 import {
   computeLayout,
+  EMPTY_FRAME_SIZE,
   type FrameShape,
   MIN_NODE_GAP,
   PAIR_GAP,
@@ -324,9 +325,9 @@ describe('computeLayout: the individual view', () => {
 
   it('[LY-10] counts two neighbours that are in different sectors', () => {
     // Ring 1: `p` (no frame), `q` (family `fq`) and `r` (family `fr`).
-    // Ring 2: 20 more nodes with no frame. So the sector "" has the weight 20, and the
-    // sectors of `fq` and `fr` have the weight 1 each: they are 1/22 of the circle.
-    // `q` and `r` are alone in their sectors, and they are 2π / 22 apart.
+    // Ring 2: 20 more nodes with no frame. So the sector "" has the weight 20. The sectors
+    // of `fq` and `fr` have the weight 1.4 each: one place, and 0.2 of room on each side.
+    // The total is 22.8, so one place is 2π / 22.8, and `q` and `r` are 1.4 places apart.
     const many = Array.from({ length: 20 }, (_, i) => `n${String(i).padStart(2, '0')}`)
     const visible = made({
       entities: ['a', 'p', 'q', 'r', ...many],
@@ -337,18 +338,18 @@ describe('computeLayout: the individual view', () => {
     const result = lay(visible, node(entity('a')), 'all', 'family')
     expect(frames(result.layout)).toEqual({ fq: ['entity:q'], fr: ['entity:r'] })
     const ring1 = need(result.layout.rings, 1)
-    // At 180 the two would be about 51 apart. The ring grows to 45 / sin(π / 22).
-    expect(ring1).toBeCloseTo(45 / Math.sin(Math.PI / 22), 6)
+    // At 180 a place would be about 50 wide. The ring grows to 45 / sin(π / 22.8).
+    expect(ring1).toBeCloseTo(45 / Math.sin(Math.PI / 22.8), 6)
     expect(ring1).toBeGreaterThan(RING_GAP)
     const gap = distance(pos(result.layout, 'entity:q'), pos(result.layout, 'entity:r'))
     expect(gap).toBeGreaterThanOrEqual(MIN_NODE_GAP - 0.001)
   })
 
   it('[LY-10] counts the last node and the first node of a ring as neighbours', () => {
-    // Three sectors, in this order: family `fa` (weight 1), family `fm` (weight 20) and
-    // "" (weight 1). Ring 1 holds only `q` (in `fa`) and `p` (no frame). The 20 nodes of
-    // `fm` are on ring 2. So `q` is just after the top and `p` just before it: they are
-    // 2π / 22 apart across the top, and far apart the other way round.
+    // Three sectors, in this order: family `fa` (weight 1.4), family `fm` (weight 20.4)
+    // and "" (weight 1). The total is 22.8. Ring 1 holds only `q` (in `fa`) and `p` (no
+    // frame). The 20 nodes of `fm` are on ring 2. So `q` is 0.7 of a place after the top
+    // and `p` half a place before it, and they are far apart the other way round.
     const many = Array.from({ length: 20 }, (_, i) => `n${String(i).padStart(2, '0')}`)
     const visible = made({
       entities: ['a', 'p', 'q', ...many],
@@ -359,9 +360,9 @@ describe('computeLayout: the individual view', () => {
     const result = lay(visible, node(entity('a')), 'all', 'family')
     expect(ringOrder(result, 1)).toEqual(['entity:q', 'entity:p'])
     expect(onRing(result, 2)).toHaveLength(20)
-    expect(turn(pos(result.layout, 'entity:q'))).toBeCloseTo(Math.PI / 22, 6)
-    expect(turn(pos(result.layout, 'entity:p'))).toBeCloseTo(2 * Math.PI - Math.PI / 22, 6)
-    expect(need(result.layout.rings, 1)).toBeCloseTo(45 / Math.sin(Math.PI / 22), 6)
+    expect(turn(pos(result.layout, 'entity:q'))).toBeCloseTo((1.4 * Math.PI) / 22.8, 6)
+    expect(turn(pos(result.layout, 'entity:p'))).toBeCloseTo(2 * Math.PI - Math.PI / 22.8, 6)
+    expect(need(result.layout.rings, 1)).toBeCloseTo(45 / Math.sin(Math.PI / 22.8), 6)
     const gap = distance(pos(result.layout, 'entity:q'), pos(result.layout, 'entity:p'))
     expect(gap).toBeGreaterThanOrEqual(MIN_NODE_GAP - 0.001)
   })
@@ -423,8 +424,9 @@ describe('computeLayout: frames and sectors', () => {
   })
 
   it('[LY-08] orders the sectors by frame id, with the nodes that have no frame last', () => {
-    // Ring 1 holds `b` (family `fz`), `c` (family `fb`) and `u` (no frame). Each sector
-    // is one third of the circle. The order from the top, clockwise: `fb`, `fz`, "".
+    // Ring 1 holds `b` (family `fz`), `c` (family `fb`) and `u` (no frame). The weights
+    // are 1.4, 1.4 and 1, so one place is 2π / 3.8. The order from the top, clockwise:
+    // `fb`, `fz`, "". Each node sits in the middle of the share of its sector.
     const visible = made({
       entities: ['a', 'b', 'c', 'u'],
       groups: { fz: 'family', fb: 'family' },
@@ -433,9 +435,9 @@ describe('computeLayout: frames and sectors', () => {
     })
     const result = lay(visible, node(entity('a')), 'all', 'family')
     expect(ringOrder(result, 1)).toEqual(['entity:c', 'entity:b', 'entity:u'])
-    expect(turn(pos(result.layout, 'entity:c'))).toBeCloseTo(Math.PI / 3, 6)
-    expect(turn(pos(result.layout, 'entity:b'))).toBeCloseTo(Math.PI, 6)
-    expect(turn(pos(result.layout, 'entity:u'))).toBeCloseTo((5 * Math.PI) / 3, 6)
+    expect(turn(pos(result.layout, 'entity:c'))).toBeCloseTo((1.4 * Math.PI) / 3.8, 6)
+    expect(turn(pos(result.layout, 'entity:b'))).toBeCloseTo((4.2 * Math.PI) / 3.8, 6)
+    expect(turn(pos(result.layout, 'entity:u'))).toBeCloseTo((6.6 * Math.PI) / 3.8, 6)
   })
 
   it('[LY-08] draws the two families of the test universe as frames', () => {
@@ -535,9 +537,12 @@ describe('computeLayout: frames and sectors', () => {
       c: ['entity:x3'],
     })
     expect(ringOrder(result, 1)).toEqual(['entity:x1', 'entity:x3', 'entity:x2'])
-    expectAt(layout, 'entity:x1', 155.88, -90)
-    expectAt(layout, 'entity:x3', 0, 180)
-    expectAt(layout, 'entity:x2', -155.88, -90)
+    // `t` has the weight 4.6: `a` 2.8 (`x1` 1, `c` 1.4, room 0.4), `a-b` 1.4, room 0.4.
+    // It gets 4.6 places of 38.94 degrees, in the middle of its share: around the bottom.
+    // Counted in places from the bottom: `x1` at -1.4, `x3` at -0.2, `x2` at 1.4.
+    expectAt(layout, 'entity:x1', 146.58, 104.47)
+    expectAt(layout, 'entity:x3', 24.39, 178.34)
+    expectAt(layout, 'entity:x2', -146.58, 104.47)
     expect(pos(layout, 'entity:z')).toEqual({ x: 0, y: 0 })
     expect(layout.positions.size).toBe(4)
   })
@@ -548,10 +553,17 @@ describe('computeLayout: frames and sectors', () => {
     expect(levels.get('group:c')).toBe(3)
     expect(layout.frames.get('c')).toEqual([])
     expect(layout.frames.get('a')).toEqual(['entity:x1', 'group:c'])
-    // `c` is in the sector of `a`, so it has the same direction as `x1`.
-    expectAt(layout, 'group:c', 540, 0)
-    expectAt(layout, 'entity:x1', 180, 0)
-    expectAt(layout, 'entity:x2', -180, 0)
+    // `c` is in the sector of `a`, so it has the same direction as `x1`: 0.7 of a place
+    // (38.94 degrees) before the bottom. `x2` is 0.7 of a place after the bottom.
+    const place = 2 * Math.asin(60 / 180)
+    const before = Math.PI / 2 - 0.7 * place
+    const after = Math.PI / 2 + 0.7 * place
+    expect(pos(layout, 'group:c').x).toBeCloseTo(540 * Math.cos(before), 6)
+    expect(pos(layout, 'group:c').y).toBeCloseTo(540 * Math.sin(before), 6)
+    expect(pos(layout, 'entity:x1').x).toBeCloseTo(180 * Math.cos(before), 6)
+    expect(pos(layout, 'entity:x1').y).toBeCloseTo(180 * Math.sin(before), 6)
+    expect(pos(layout, 'entity:x2').x).toBeCloseTo(180 * Math.cos(after), 6)
+    expect(pos(layout, 'entity:x2').y).toBeCloseTo(180 * Math.sin(after), 6)
     expect(layout.rings.get(2)).toBe(360)
     expect(onRing(result, 2)).toEqual([])
     expect(layout.positions.size).toBe(4)
@@ -629,13 +641,15 @@ describe('computeLayout: a group as the anchor', () => {
       guild: ['entity:ji', 'entity:wu', 'group:shop'],
       shop: ['entity:geng', 'entity:yi'],
     })
-    expectAt(layout, 'entity:ji', 0, -63.64)
-    expectAt(layout, 'entity:wu', 63.64, 0)
-    expectAt(layout, 'entity:geng', 0, 63.64)
-    expectAt(layout, 'entity:yi', -63.64, 0)
+    // One level of frames is nested in the anchor frame, so each slot has 10 more room on
+    // each side: the radius is 55 / sin(π / 4).
+    expectAt(layout, 'entity:ji', 0, -77.78)
+    expectAt(layout, 'entity:wu', 77.78, 0)
+    expectAt(layout, 'entity:geng', 0, 77.78)
+    expectAt(layout, 'entity:yi', -77.78, 0)
     expect(Object.fromEntries(layout.anchorCentres)).toEqual({ guild: { x: 0, y: 0 } })
-    expect(need(layout.rings, 1)).toBeCloseTo(243.64, 2)
-    expect(need(layout.rings, 2)).toBeCloseTo(423.64, 2)
+    expect(need(layout.rings, 1)).toBeCloseTo(257.78, 2)
+    expect(need(layout.rings, 2)).toBeCloseTo(437.78, 2)
     expect(onRing(result, 1)).toEqual([])
     expect(onRing(result, 2)).toEqual([
       'entity:ding', 'entity:jia', 'entity:mask', 'group:house-b',
@@ -667,16 +681,17 @@ describe('computeLayout: a group as the anchor', () => {
       'a-b': ['entity:x2'],
       c: ['entity:x3'],
     })
-    expectAt(layout, 'entity:x1', 0, -51.96)
-    expectAt(layout, 'entity:x3', 45, 25.98)
-    expectAt(layout, 'entity:x2', -45, 25.98)
+    // Two levels of frames are nested in the anchor frame: the radius is 65 / sin(π / 3).
+    expectAt(layout, 'entity:x1', 0, -75.06)
+    expectAt(layout, 'entity:x3', 65, 37.53)
+    expectAt(layout, 'entity:x2', -65, 37.53)
     expect(levels.get('entity:x3')).toBe(3)
-    expect(need(layout.rings, 1)).toBeCloseTo(231.96, 2)
-    expect(need(layout.rings, 2)).toBeCloseTo(411.96, 2)
-    expect(need(layout.rings, 3)).toBeCloseTo(591.96, 2)
+    expect(need(layout.rings, 1)).toBeCloseTo(255.06, 2)
+    expect(need(layout.rings, 2)).toBeCloseTo(435.06, 2)
+    expect(need(layout.rings, 3)).toBeCloseTo(615.06, 2)
     expect(levels.get('entity:z')).toBe(3)
     expect(onRing(result, 3)).toEqual(['entity:z'])
-    expectAt(layout, 'entity:z', 0, 591.96)
+    expectAt(layout, 'entity:z', 0, 615.06)
     expect(layout.positions.size).toBe(4)
   })
 
@@ -724,8 +739,9 @@ describe('computeLayout: a group as the anchor', () => {
     const { layout } = lay(visible, node(group('g')), 'all', 'family')
     expect(frames(layout)).toEqual({ f: ['entity:x'], g: [] })
     expect(keys(layout)).toEqual(['entity:x'])
-    // The sector of `f` is the full circle, so `x` is at the bottom of ring 1.
-    expectAt(layout, 'entity:x', 0, 180)
+    // `f` is the only sector, so `x` is at the bottom of ring 1. The empty anchor frame is
+    // a box of 240 × 140. Half of its diagonal is 138.92, and ring 1 is 180 beyond that.
+    expectAt(layout, 'entity:x', 0, 318.92)
   })
 
   it('[LY-18] gives one plain node for the same anchor in the individual view', () => {
@@ -794,7 +810,8 @@ describe('computeLayout: a pair anchor with a group, in the framed view', () => 
     expectAt(layout, 'entity:bing', -157.5, -45)
     expectAt(layout, 'entity:yi', -157.5, 45)
     expect(frames(layout)).toEqual({ shop: ['entity:bing', 'entity:yi'], temple: [] })
-    expect(need(layout.rings, 1)).toBeCloseTo(382.5, 6)
+    // 157.5 + 138.92 (half the diagonal of the empty box of `temple`) + 180.
+    expect(need(layout.rings, 1)).toBeCloseTo(476.42, 2)
     expect(onRing(result, 1)).toEqual(['group:guild'])
     expect(layout.positions.has('group:temple')).toBe(false)
   })
@@ -932,24 +949,42 @@ const twoPlusSix = made({
   ],
 })
 
+/** The angle of one place in a frame whose lowest ring is ring 1, with the anchor at the centre: 120 wide at 180. */
+const PLACE = 2 * Math.asin(60 / 180)
+const BOTTOM = Math.PI / 2
+
+/** Checks the two sides of a band, as angles. */
+function expectSides(band: Band, start: number, end: number) {
+  expect(band.start, 'start').toBeCloseTo(start, 6)
+  expect(band.end, 'end').toBeCloseTo(end, 6)
+}
+
+/** Checks a point: it is at this distance from (0, 0), in this direction. */
+function expectPolar(point: Point, distanceFromCentre: number, angle: number) {
+  expect(point.x, 'x').toBeCloseTo(distanceFromCentre * Math.cos(angle), 6)
+  expect(point.y, 'y').toBeCloseTo(distanceFromCentre * Math.sin(angle), 6)
+}
+
 describe('computeLayout: the shape of a frame on the rings', () => {
-  it('[GR-36] gives a frame on one ring a band around that ring', () => {
+  it('[GR-36] gives a frame on one ring a band that is as wide as its nodes need', () => {
     const { layout } = lay(twoFamilies, node(entity('a')), 'all', 'family')
     const band = bandOf(layout, 'fam-1')
     expect(band.centre).toEqual({ x: 0, y: 0 })
     expect(band.inner).toBe(130)
     expect(band.outer).toBe(230)
-    expect(band.start).toBeCloseTo(-QUARTER + 5 / 230, 6)
-    expect(band.end).toBeCloseTo(QUARTER - 5 / 230, 6)
+    // The share of `fam-1` is the right half of the circle. It needs only 2.4 places:
+    // 2 nodes, and 0.2 of room on each side. They sit in the middle of the share. Each
+    // side of the band is 0.05 of a place inside the sector.
+    expectSides(band, -1.15 * PLACE, 1.15 * PLACE)
+    expect(band.end - band.start).toBeLessThan(Math.PI / 2)
     expect(band.hub).toBeUndefined()
-    // The point where lines end: the middle angle, 12 outside the outer edge.
-    expect(need(layout.ports, 'fam-1').x).toBeCloseTo(242, 6)
-    expect(need(layout.ports, 'fam-1').y).toBeCloseTo(0, 6)
+    expectPolar(pos(layout, 'entity:b1'), 180, -0.5 * PLACE)
+    expectPolar(pos(layout, 'entity:b2'), 180, 0.5 * PLACE)
+    // The point where lines end: the middle angle, 16 outside the outer edge.
+    expectPolar(need(layout.ports, 'fam-1'), 246, 0)
     expect([...layout.shapes.keys()]).toEqual(['fam-1', 'fam-2'])
     expect([...layout.ports.keys()]).toEqual(['fam-1', 'fam-2'])
-    // The two bands do not overlap.
-    expect(band.end).toBeLessThan(bandOf(layout, 'fam-2').start)
-    expect(bandOf(layout, 'fam-2').end).toBeLessThan(band.start + 2 * Math.PI)
+    expectSides(bandOf(layout, 'fam-2'), Math.PI - 1.15 * PLACE, Math.PI + 1.15 * PLACE)
     expectClearFrames(layout)
   })
 
@@ -961,47 +996,53 @@ describe('computeLayout: the shape of a frame on the rings', () => {
       members: [['b', 'fam-1']],
     })
     const { layout } = lay(view, node(entity('a')), 'all', 'family')
-    expectAt(layout, 'entity:b', 155.88, -90)
+    // The weights are 1.4 (`fam-1`) and 2 (no frame). `b` is in the middle of the share
+    // of `fam-1`: 0.7 of 2π / 3.4 after the top.
+    const middle = -Math.PI / 2 + (1.4 * Math.PI) / 3.4
+    expectPolar(pos(layout, 'entity:b'), 180, middle)
     const band = bandOf(layout, 'fam-1')
-    expect(band.inner).toBe(130)
-    expect(band.outer).toBe(230)
-    expect(band.start).toBeCloseTo(-QUARTER + 5 / 230, 6)
-    expect(band.end).toBeCloseTo(Math.PI / 6 - 5 / 230, 6)
-    expect(need(layout.ports, 'fam-1').x).toBeCloseTo(209.58, 2)
-    expect(need(layout.ports, 'fam-1').y).toBeCloseTo(-121, 2)
+    expect([band.inner, band.outer]).toEqual([130, 230])
+    expectSides(band, middle - 0.65 * PLACE, middle + 0.65 * PLACE)
+    // The band is 1.3 places wide: about 155 along the ring of `b`, not a third of the circle.
+    expect(band.end - band.start).toBeCloseTo(1.3 * PLACE, 6)
+    expectPolar(need(layout.ports, 'fam-1'), 246, middle)
     expectClearFrames(layout)
   })
 
   it('[GR-36] gives a frame that takes a whole ring a band of 360 degrees', () => {
+    // 9 nodes need 9.4 places of 38.94 degrees: more than the whole circle.
+    const ids = Array.from({ length: 9 }, (_, i) => `b${i + 1}`)
     const view = made({
-      entities: ['a', 'b1', 'b2'],
+      entities: ['a', ...ids],
       groups: { 'fam-1': 'family' },
-      ties: [['a', 'b1'], ['a', 'b2']],
-      members: [['b1', 'fam-1'], ['b2', 'fam-1']],
+      ties: ids.map((id) => ['a', id] as [string, string]),
+      members: ids.map((id) => [id, 'fam-1'] as [string, string]),
     })
     const { layout } = lay(view, node(entity('a')), 'all', 'family')
     const band = bandOf(layout, 'fam-1')
     // The whole ring has no side, so it is not made narrower.
-    expect(band.start).toBe(-QUARTER)
+    expect(band.start).toBe(-Math.PI / 2)
     expect(band.end - band.start).toBe(2 * Math.PI)
-    expect(band.inner).toBe(130)
-    expect(band.outer).toBe(230)
-    expect(need(layout.ports, 'fam-1').x).toBeCloseTo(0, 6)
-    expect(need(layout.ports, 'fam-1').y).toBeCloseTo(242, 6)
+    expect([band.inner, band.outer]).toEqual([130, 230])
+    expectPolar(need(layout.ports, 'fam-1'), 246, BOTTOM)
+    // The first node sits after the room on the side: 0.7 of 2π / 9.4 after the top.
+    expectPolar(pos(layout, 'entity:b1'), 180, -Math.PI / 2 + (1.4 * Math.PI) / 9.4)
     expectClearFrames(layout)
   })
 
   it('[GR-36] gives a frame with a sector wider than 180 degrees one band', () => {
+    const ids = ['b1', 'b2', 'b3', 'b4', 'b5']
     const view = made({
-      entities: ['a', 'b1', 'b2', 'b3', 'c'],
+      entities: ['a', 'c', ...ids],
       groups: { 'fam-1': 'family' },
-      ties: [['a', 'b1'], ['a', 'b2'], ['a', 'b3'], ['a', 'c']],
-      members: [['b1', 'fam-1'], ['b2', 'fam-1'], ['b3', 'fam-1']],
+      ties: [['a', 'c'], ...ids.map((id) => ['a', id] as [string, string])],
+      members: ids.map((id) => [id, 'fam-1'] as [string, string]),
     })
     const { layout } = lay(view, node(entity('a')), 'all', 'family')
     const band = bandOf(layout, 'fam-1')
-    expect(band.start).toBeCloseTo(-QUARTER + 5 / 230, 6)
-    expect(band.end).toBeCloseTo(Math.PI - 5 / 230, 6)
+    // The weights are 5.4 and 1. The band is in the middle of the share of `fam-1`.
+    const middle = -Math.PI / 2 + (5.4 * Math.PI) / 6.4
+    expectSides(band, middle - 2.65 * PLACE, middle + 2.65 * PLACE)
     expect(band.end - band.start).toBeGreaterThan(Math.PI)
     expectClearFrames(layout)
   })
@@ -1012,23 +1053,26 @@ describe('computeLayout: the shape of a frame on the rings', () => {
     const a = bandOf(layout, 'a')
     const ab = bandOf(layout, 'a-b')
     const c = bandOf(layout, 'c')
-    // `t` holds two levels of frames, `a` holds one, `c` holds none.
-    expect([t.inner, t.outer]).toEqual([106, 254])
-    expect([a.inner, a.outer]).toEqual([118, 242])
+    // `t` holds two levels of frames, `a` holds one, `c` holds none: the pad is 86, 68, 50.
+    expect([t.inner, t.outer]).toEqual([94, 266])
+    expect([a.inner, a.outer]).toEqual([112, 248])
     expect([c.inner, c.outer]).toEqual([130, 230])
-    expect(t.end - t.start).toBe(2 * Math.PI)
-    expect(a.start).toBeCloseTo(-QUARTER + 10 / 242, 6)
-    expect(a.end).toBeCloseTo((5 * Math.PI) / 6 - 10 / 242, 6)
-    expect(c.start).toBeCloseTo(Math.PI / 6 + 15 / 230, 6)
-    expect(c.end).toBeCloseTo((5 * Math.PI) / 6 - 15 / 230, 6)
-    expect(ab.start).toBeCloseTo((5 * Math.PI) / 6 + 10 / 230, 6)
-    expect(ab.end).toBeCloseTo(3 * QUARTER - 10 / 230, 6)
+    expect([ab.inner, ab.outer]).toEqual([130, 230])
+    // `t` has 4.6 places around the bottom. Counted in places from its start:
+    // room 0.2, `a` 2.8 (room 0.2, `x1` 1, `c` 1.4, room 0.2), `a-b` 1.4, room 0.2.
+    const start = BOTTOM - 2.3 * PLACE
+    expectSides(t, start + 0.05 * PLACE, start + 4.55 * PLACE)
+    expectSides(a, start + 0.25 * PLACE, start + 2.95 * PLACE)
+    expectSides(c, start + 1.45 * PLACE, start + 2.75 * PLACE)
+    expectSides(ab, start + 3.05 * PLACE, start + 4.35 * PLACE)
     expect(bandInside(c, a)).toBe(true)
     expect(bandInside(a, t)).toBe(true)
     expect(bandInside(ab, t)).toBe(true)
+    // The sides of a frame and of a frame nested in it are 0.2 of a place apart: 24 on ring 1.
+    expect(180 * (a.start - t.start)).toBeCloseTo(180 * 0.2 * PLACE, 6)
+    expect(180 * 0.2 * PLACE).toBeGreaterThan(24)
     // The two frames inside `t` do not overlap.
     expect(a.end).toBeLessThan(ab.start)
-    expect(ab.end).toBeLessThan(a.start + 2 * Math.PI)
     expectClearFrames(layout)
   })
 
@@ -1037,10 +1081,15 @@ describe('computeLayout: the shape of a frame on the rings', () => {
     expect(need(layout.rings, 1)).toBe(180)
     const p = bandOf(layout, 'p')
     const q = bandOf(layout, 'q')
-    // `q` has 6 of the 8 places: three quarters of the circle, after the 2 direct members.
-    expect(q.start).toBeCloseTo(0 + 10 / 230, 6)
-    expect(q.end).toBeCloseTo(3 * QUARTER - 10 / 230, 6)
+    // `p` has 8.8 places around the bottom: room 0.2, 2 direct members, `q` 6.4, room 0.2.
+    const start = BOTTOM - 4.4 * PLACE
+    expectSides(p, start + 0.05 * PLACE, start + 8.75 * PLACE)
+    expectSides(q, start + 2.25 * PLACE, start + 8.55 * PLACE)
+    expect([p.inner, p.outer]).toEqual([112, 248])
+    expect([q.inner, q.outer]).toEqual([130, 230])
     expect(bandInside(q, p)).toBe(true)
+    expectPolar(pos(layout, 'entity:d1'), 180, start + 0.7 * PLACE)
+    expectPolar(pos(layout, 'entity:d2'), 180, start + 1.7 * PLACE)
     for (const id of ['d1', 'd2']) {
       expect(reaches(q, pos(layout, `entity:${id}`)), id).toBe(false)
       expect(covers(p, pos(layout, `entity:${id}`)), id).toBe(true)
@@ -1051,23 +1100,93 @@ describe('computeLayout: the shape of a frame on the rings', () => {
     expectClearFrames(layout)
   })
 
-  it('[GR-38] keeps an empty frame as a small box inside the band of its parent', () => {
-    const { layout } = lay(deep(false), node(entity('z')), 'all', 'family')
-    expect(shapeOf(layout, 'c')).toEqual({ shape: 'empty', centre: pos(layout, 'group:c'), width: 80, height: 50 })
-    expect(need(layout.ports, 'c')).toEqual(pos(layout, 'group:c'))
-    // The band of `a` goes from ring 1 (`x1`) to ring 3 (the empty frame).
-    const a = bandOf(layout, 'a')
-    expect([a.inner, a.outer]).toEqual([130, 590])
-    expect(a.start).toBeCloseTo(-QUARTER + 10 / 590, 6)
-    expect(a.end).toBeCloseTo(QUARTER - 10 / 590, 6)
-    const t = bandOf(layout, 't')
-    expect([t.inner, t.outer]).toEqual([118, 602])
-    for (const dx of [-40, 40]) {
-      for (const dy of [-25, 25]) {
-        expect(covers(a, { x: 540 + dx, y: dy }), `corner ${dx}, ${dy}`).toBe(true)
+  it('[GR-37] keeps every node at least 35 inside the sides of its own band, three deep', () => {
+    // Each of the three nested frames has nodes, and the ring is crowded, so every place
+    // is only 90 wide. The largest node is 35 from its centre to its edge.
+    const ids = (prefix: string, count: number) => Array.from({ length: count }, (_, i) => `${prefix}${i}`)
+    const inT = ids('t', 10)
+    const inA = ids('a', 10)
+    const inC = ids('c', 10)
+    const view = made({
+      entities: ['z', ...inT, ...inA, ...inC],
+      groups: { t: 'family', a: 'family', c: 'family' },
+      ties: [...inT, ...inA, ...inC].map((id) => ['z', id] as [string, string]),
+      members: [
+        ['a', 't'], ['c', 'a'],
+        ...inT.map((id) => [id, 't'] as [string, string]),
+        ...inA.map((id) => [id, 'a'] as [string, string]),
+        ...inC.map((id) => [id, 'c'] as [string, string]),
+      ],
+    })
+    const { layout } = lay(view, node(entity('z')), 'all', 'family')
+    // 30 places, and 0.4 of room for each of the 3 frames: 31.2. The ring grows.
+    expect(need(layout.rings, 1)).toBeCloseTo(45 / Math.sin(Math.PI / 31.2), 6)
+    for (const [frame, held] of [['t', inT], ['a', inA], ['c', inC]] as const) {
+      const band = bandOf(layout, frame)
+      for (const id of held) {
+        const point = pos(layout, `entity:${id}`)
+        const angle = Math.atan2(point.y, point.x)
+        const full = 2 * Math.PI
+        const fromStart = (((angle - band.start) % full) + full) % full
+        const toEnd = band.end - band.start - fromStart
+        // The distance from the centre of the node to the straight side of the band.
+        const toSide = radius(point) * Math.sin(Math.min(fromStart, toEnd, Math.PI / 2))
+        expect(toSide, `${id} in ${frame}`).toBeGreaterThan(NODE_REACH)
       }
     }
     expectClearFrames(layout)
+  })
+
+  it('[GR-38] keeps an empty frame as a small box inside the band of its parent', () => {
+    const { layout } = lay(deep(false), node(entity('z')), 'all', 'family')
+    const centre = pos(layout, 'group:c')
+    expect(shapeOf(layout, 'c')).toEqual({ shape: 'empty', centre, width: 76, height: 48 })
+    expect(need(layout.ports, 'c')).toEqual(centre)
+    // The band of `a` goes from ring 1 (`x1`) to ring 3 (the empty frame).
+    const a = bandOf(layout, 'a')
+    expect([a.inner, a.outer]).toEqual([130, 590])
+    // `t` has 3.2 places around the bottom: room 0.2, `a` 1.4, `a-b` 1.4, room 0.2.
+    const start = BOTTOM - 1.6 * PLACE
+    expectSides(a, start + 0.25 * PLACE, start + 1.55 * PLACE)
+    const t = bandOf(layout, 't')
+    expect([t.inner, t.outer]).toEqual([112, 608])
+    for (const dx of [-38, 38]) {
+      for (const dy of [-24, 24]) {
+        expect(covers(a, { x: centre.x + dx, y: centre.y + dy }), `corner ${dx}, ${dy}`).toBe(true)
+      }
+    }
+    expectClearFrames(layout)
+  })
+
+  it('[GR-38] makes the box of an empty frame fit in a circle as wide as one place', () => {
+    // A place is at least `MIN_NODE_GAP` wide. So the box fits in its place, however the
+    // place is turned: half of the diagonal of the box is under half of `MIN_NODE_GAP`.
+    expect(Math.hypot(EMPTY_FRAME_SIZE.width, EMPTY_FRAME_SIZE.height) / 2).toBeLessThan(MIN_NODE_GAP / 2)
+    expect(EMPTY_FRAME_SIZE).toEqual({ width: 76, height: 48 })
+  })
+
+  it('[GR-38] keeps the box of an empty frame inside a band that is only one place wide', () => {
+    // Ring 1 is crowded, so every place is 90 wide. Family `f` holds `x1` on ring 1 and
+    // the empty family `e`, which is level 2 through a claim to `x1`.
+    const many = Array.from({ length: 30 }, (_, i) => `n${String(i).padStart(2, '0')}`)
+    const view = made({
+      entities: ['z', 'x1', ...many],
+      groups: { f: 'family', e: 'family' },
+      ties: [['z', 'x1'], ['x1', 'e'], ...many.map((id) => ['z', id] as [string, string])],
+      members: [['x1', 'f'], ['e', 'f']],
+    })
+    const { layout, levels } = lay(view, node(entity('z')), 'all', 'family')
+    expect(levels.get('group:e')).toBe(2)
+    expect(frames(layout)).toEqual({ e: [], f: ['entity:x1', 'group:e'] })
+    const box = shapeOf(layout, 'e')
+    if (box.shape !== 'empty') throw new Error('`e` is not an empty frame')
+    const band = bandOf(layout, 'f')
+    for (const dx of [-38, 38]) {
+      for (const dy of [-24, 24]) {
+        const corner = { x: box.centre.x + dx, y: box.centre.y + dy }
+        expect(covers(band, corner), `corner ${dx}, ${dy}`).toBe(true)
+      }
+    }
   })
 
   it('[GR-40] starts the band at a circle around the anchor entity that the frame holds', () => {
@@ -1078,14 +1197,15 @@ describe('computeLayout: the shape of a frame on the rings', () => {
       members: [['a', 'fam-1'], ['b', 'fam-1']],
     })
     const { layout } = lay(view, node(entity('a')), 'all', 'family')
-    expectAt(layout, 'entity:b', 180, 0)
-    expectAt(layout, 'entity:c', -180, 0)
+    // The weights are 1.4 (`fam-1`) and 1 (no frame): one place is 2π / 2.4.
+    const middle = -Math.PI / 2 + (1.4 * Math.PI) / 2.4
+    expectPolar(pos(layout, 'entity:b'), 180, middle)
+    expectPolar(pos(layout, 'entity:c'), 180, -Math.PI / 2 + (3.8 * Math.PI) / 2.4)
     const band = bandOf(layout, 'fam-1')
     expect(band.hub).toBe(50)
     expect(band.inner).toBe(50)
     expect(band.outer).toBe(230)
-    expect(band.start).toBeCloseTo(-QUARTER + 5 / 230, 6)
-    expect(band.end).toBeCloseTo(QUARTER - 5 / 230, 6)
+    expectSides(band, middle - 0.65 * PLACE, middle + 0.65 * PLACE)
     expect(covers(band, { x: 0, y: 0 })).toBe(true)
     expectClearFrames(layout)
   })
@@ -1093,7 +1213,7 @@ describe('computeLayout: the shape of a frame on the rings', () => {
   it('[GR-40] gives a frame that holds only the anchor entity a circle around it', () => {
     const { layout } = lay(twoFamilyView(1), node(entity('a')), 'all', 'family')
     expect(shapeOf(layout, 'fam-2')).toEqual({ shape: 'circle', centre: { x: 0, y: 0 }, radius: 50 })
-    expect(need(layout.ports, 'fam-2')).toEqual({ x: 0, y: -62 })
+    expectPolar(need(layout.ports, 'fam-2'), 66, -Math.PI / 2)
     expect(shapeOf(layout, 'fam-1').shape).toBe('empty')
   })
 
@@ -1106,7 +1226,7 @@ describe('computeLayout: the shape of a frame on the rings', () => {
     const { layout } = lay(view, node(entity('a')), 'all', 'family')
     expect(frames(layout)).toEqual({ c: ['entity:a'], p: ['group:c'] })
     expect(shapeOf(layout, 'c')).toEqual({ shape: 'circle', centre: { x: 0, y: 0 }, radius: 50 })
-    expect(shapeOf(layout, 'p')).toEqual({ shape: 'circle', centre: { x: 0, y: 0 }, radius: 62 })
+    expect(shapeOf(layout, 'p')).toEqual({ shape: 'circle', centre: { x: 0, y: 0 }, radius: 68 })
   })
 
   it('[GR-41] keeps the two entities of a pair out of every frame', () => {
@@ -1127,6 +1247,59 @@ describe('computeLayout: the shape of a frame on the rings', () => {
     expectClearFrames(layout)
   })
 
+  it('[GR-45] caps the pad of a band after 2 levels of nested frames', () => {
+    // Four frames deep: `f1` holds `f2`, which holds `f3`, which holds `f4`, which holds `x`.
+    const view = made({
+      entities: ['z', 'x'],
+      groups: { f1: 'family', f2: 'family', f3: 'family', f4: 'family' },
+      ties: [['z', 'x']],
+      members: [['f2', 'f1'], ['f3', 'f2'], ['f4', 'f3'], ['x', 'f4']],
+    })
+    const { layout } = lay(view, node(entity('z')), 'all', 'family')
+    const pads = ['f4', 'f3', 'f2', 'f1'].map((id) => 180 - bandOf(layout, id).inner)
+    expect(pads).toEqual([50, 68, 86, 86])
+    // The sides still move: each frame is 0.2 of a place inside the frame around it.
+    expect(bandOf(layout, 'f2').start - bandOf(layout, 'f1').start).toBeCloseTo(0.2 * PLACE, 6)
+    expectClearFrames(layout)
+  })
+
+  it('[GR-46] moves the name of a frame off the name of the frame nested in it', () => {
+    // `p` holds only the frame `c`, which holds `x`. Both bands have the same middle angle.
+    const view = made({
+      entities: ['z', 'x', 'y'],
+      groups: { p: 'family', c: 'family' },
+      ties: [['z', 'x'], ['z', 'y']],
+      members: [['c', 'p'], ['x', 'c']],
+    })
+    const { layout } = lay(view, node(entity('z')), 'all', 'family')
+    const p = bandOf(layout, 'p')
+    const c = bandOf(layout, 'c')
+    expect((p.start + p.end) / 2).toBeCloseTo((c.start + c.end) / 2, 6)
+    // The innermost frame chooses first and takes its middle. The frame around it takes
+    // the first of 1/4, 3/4, 1/10 and 9/10 of its range that is 70 or more away.
+    expectPolar(need(layout.ports, 'c'), c.outer + 16, (c.start + c.end) / 2)
+    const nameOfP = need(layout.ports, 'p')
+    expect(distance(nameOfP, need(layout.ports, 'c'))).toBeGreaterThanOrEqual(70)
+    expectPolar(nameOfP, p.outer + 16, p.start + 0.25 * (p.end - p.start))
+  })
+
+  it('[GR-46] keeps the names of every two frames of the test universe apart', () => {
+    for (const groupBy of ['family', 'company', 'temple'] as const) {
+      for (const anchor of [jia, node(entity('geng')), node(group('guild')), shopGuild]) {
+        for (const limit of [1, 'all'] as const) {
+          const { layout } = lay(at(limit), anchor, 2, groupBy)
+          const named = [...layout.ports].filter(([id]) => layout.shapes.get(id)?.shape !== 'empty')
+          named.forEach(([id, point], i) => {
+            for (const [other, otherPoint] of named.slice(i + 1)) {
+              const apart = Math.abs(point.x - otherPoint.x) >= 40 || Math.abs(point.y - otherPoint.y) >= 22
+              expect(apart, `${id} and ${other}, ${groupBy}, limit ${limit}`).toBe(true)
+            }
+          })
+        }
+      }
+    }
+  })
+
   it('[LY-29] makes every place on a ring at least MIN_NODE_GAP wide', () => {
     // `b` is alone in the frame `fam-1` on ring 1. Ring 2 has 20 nodes with no frame.
     const outer = Array.from({ length: 20 }, (_, i) => `u${String(i).padStart(2, '0')}`)
@@ -1137,15 +1310,14 @@ describe('computeLayout: the shape of a frame on the rings', () => {
       members: [['b', 'fam-1']],
     })
     const { layout } = lay(view, node(entity('a')), 'all', 'family')
-    // The sector of `fam-1` is 1/21 of the circle. At radius 180 it would be 54 wide.
-    const ring1 = MIN_NODE_GAP / 2 / Math.sin(Math.PI / 21)
+    // The weights are 1.4 and 20, so one place is 2π / 21.4. At radius 180 it would be 53 wide.
+    const ring1 = MIN_NODE_GAP / 2 / Math.sin(Math.PI / 21.4)
     expect(need(layout.rings, 1)).toBeCloseTo(ring1, 6)
-    expect(ring1).toBeGreaterThan(301)
+    expect(ring1).toBeGreaterThan(307)
     expect(need(layout.rings, 2)).toBeCloseTo(ring1 + RING_GAP, 6)
     const band = bandOf(layout, 'fam-1')
-    // The straight line between the two sides of the band, at the ring of `b`.
-    const width = 2 * ring1 * Math.sin((band.end - band.start) / 2)
-    expect(width).toBeGreaterThan(MIN_NODE_GAP - 2 * 5)
+    // The band is 1.3 places wide.
+    expect(band.end - band.start).toBeCloseTo((1.3 * 2 * Math.PI) / 21.4, 6)
     expectClearFrames(layout)
   })
 
@@ -1161,6 +1333,42 @@ describe('computeLayout: the shape of a frame on the rings', () => {
       expect(band.end).toBeLessThan(i === 2 ? next.start + 2 * Math.PI : next.start)
     })
     expect(closest([...layout.positions.values()])).toBeGreaterThan(MIN_NODE_GAP - 0.001)
+  })
+
+  it('[LY-30] keeps ring 1 clear of the box of an empty anchor frame', () => {
+    // Anchor group `g` has no member. `x` (family `f`) and the empty family `e` are
+    // joined to it by a claim, so both are on ring 1.
+    const view = made({
+      entities: ['x'],
+      groups: { g: 'company', f: 'family', e: 'family' },
+      ties: [['x', 'g'], ['e', 'g']],
+      members: [['x', 'f']],
+    })
+    const { layout } = lay(view, node(group('g')), 'all', 'family')
+    const box = shapeOf(layout, 'g')
+    expect(box).toEqual({ shape: 'empty', centre: { x: 0, y: 0 }, width: 240, height: 140 })
+    // Half of the diagonal of the box is 138.92. Ring 1 is 180 beyond that.
+    expect(need(layout.rings, 1)).toBeCloseTo(Math.hypot(120, 70) + RING_GAP, 6)
+    // The band of `f` starts 50 inside ring 1: 130 beyond the corner of the box.
+    expect(bandOf(layout, 'f').inner).toBeCloseTo(Math.hypot(120, 70) + 130, 6)
+    // The small box of `e` on ring 1 does not touch the box of the anchor.
+    const small = shapeOf(layout, 'e')
+    expect(radius(small.centre)).toBeCloseTo(Math.hypot(120, 70) + RING_GAP, 6)
+    expect(radius(small.centre) - Math.hypot(38, 24)).toBeGreaterThan(Math.hypot(120, 70))
+  })
+
+  it('[LY-30] keeps ring 1 clear of the empty box of a pair anchor', () => {
+    // Test universe, limit 1: the pair `bing`, `temple`. `temple` has no member yet.
+    const { layout } = lay(at(1), pair(entity('bing'), group('temple')), 2, 'company')
+    const box = shapeOf(layout, 'temple')
+    if (box.shape !== 'empty') throw new Error('`temple` is not an empty frame')
+    expect(box.centre).toEqual({ x: 135, y: 0 })
+    // The far corner of the box is 135 + 120 to the right and 70 up or down.
+    const corner = Math.hypot(255, 70)
+    expect(need(layout.rings, 1)).toBeCloseTo(135 + Math.hypot(120, 70) + RING_GAP, 6)
+    for (const [id, shape] of layout.shapes) {
+      if (shape.shape === 'band') expect(shape.inner, id).toBeGreaterThan(corner)
+    }
   })
 })
 
@@ -1194,18 +1402,25 @@ describe('computeLayout: the shape of a frame at the centre', () => {
     const guild = shapeOf(layout, 'guild')
     if (guild.shape !== 'circle') throw new Error('the anchor frame is not a circle')
     expect(guild.centre).toEqual({ x: 0, y: 0 })
-    expect(guild.radius).toBeCloseTo(125.64, 2)
-    expect(need(layout.ports, 'guild').y).toBeCloseTo(-137.64, 2)
+    // One level of frames is nested in `guild`, so each slot has 10 more room on each
+    // side. The slot radius is 55 / sin(π / 4), 77.78. The pad of `guild` is 68.
+    const slotRadius = 55 / Math.sin(Math.PI / 4)
+    expect(guild.radius).toBeCloseTo(slotRadius + 68, 6)
+    expect(need(layout.ports, 'guild').x).toBeCloseTo(0, 6)
+    expect(need(layout.ports, 'guild').y).toBeCloseTo(-(slotRadius + 68 + 16), 6)
     // `geng` and `yi` are the slots 2 and 3 of 4: the lower left half of the slot ring.
     const shop = bandOf(layout, 'shop')
     expect(shop.centre).toEqual({ x: 0, y: 0 })
-    expect(shop.inner).toBeCloseTo(13.64, 2)
-    expect(shop.outer).toBeCloseTo(113.64, 2)
-    expect(shop.start).toBeCloseTo(Math.PI / 4 + 10 / shop.outer, 6)
-    expect(shop.end).toBeCloseTo((5 * Math.PI) / 4 - 10 / shop.outer, 6)
-    expect(shop.outer).toBeLessThan(guild.radius)
-    expect(need(layout.ports, 'shop').x).toBeCloseTo(-88.84, 2)
-    expect(need(layout.ports, 'shop').y).toBeCloseTo(88.84, 2)
+    // [GR-47] The hole would have the radius 27.78. That is under 30, so there is no hole.
+    expect(shop.inner).toBe(0)
+    expect(shop.outer).toBeCloseTo(slotRadius + 50, 6)
+    // Each side is 10 inside the slots, measured along the slot ring.
+    expect(shop.start).toBeCloseTo(Math.PI / 4 + 10 / slotRadius, 6)
+    expect(shop.end).toBeCloseTo((5 * Math.PI) / 4 - 10 / slotRadius, 6)
+    // The two outlines are 18 apart.
+    expect(guild.radius - shop.outer).toBeCloseTo(18, 6)
+    expect(need(layout.ports, 'shop').x).toBeCloseTo(-(slotRadius + 66) * Math.SQRT1_2, 6)
+    expect(need(layout.ports, 'shop').y).toBeCloseTo((slotRadius + 66) * Math.SQRT1_2, 6)
     expectClearFrames(layout)
   })
 
@@ -1213,14 +1428,16 @@ describe('computeLayout: the shape of a frame at the centre', () => {
     const { layout } = lay(twoPlusSix, node(group('p')), 2, 'family')
     const p = shapeOf(layout, 'p')
     if (p.shape !== 'circle') throw new Error('the anchor frame is not a circle')
-    expect(p.radius).toBeCloseTo(117.59 + 62, 2)
+    // 8 slots, each with 10 more room on each side: the radius is 55 / sin(π / 8), 143.72.
+    const slotRadius = 55 / Math.sin(Math.PI / 8)
+    expect(p.radius).toBeCloseTo(143.72 + 68, 2)
     const q = bandOf(layout, 'q')
-    expect(q.inner).toBeCloseTo(67.59, 2)
-    expect(q.outer).toBeCloseTo(167.59, 2)
-    expect(q.start).toBeCloseTo(-Math.PI / 8 + 10 / q.outer, 6)
-    expect(q.end).toBeCloseTo((11 * Math.PI) / 8 - 10 / q.outer, 6)
-    expectAt(layout, 'entity:d1', 0, -117.59)
-    expectAt(layout, 'entity:d2', 83.15, -83.15)
+    expect(q.inner).toBeCloseTo(93.72, 2)
+    expect(q.outer).toBeCloseTo(193.72, 2)
+    expect(q.start).toBeCloseTo(-Math.PI / 8 + 10 / slotRadius, 6)
+    expect(q.end).toBeCloseTo((11 * Math.PI) / 8 - 10 / slotRadius, 6)
+    expectAt(layout, 'entity:d1', 0, -143.72)
+    expectAt(layout, 'entity:d2', 101.63, -101.63)
     for (const id of ['d1', 'd2']) expect(reaches(q, pos(layout, `entity:${id}`)), id).toBe(false)
     for (const id of ['n1', 'n2', 'n3', 'n4', 'n5', 'n6']) {
       expect(covers(q, pos(layout, `entity:${id}`)), id).toBe(true)
@@ -1230,22 +1447,26 @@ describe('computeLayout: the shape of a frame at the centre', () => {
 
   it('[GR-37] gives a frame nested three deep in an anchor frame a smaller piece each time', () => {
     const { layout } = lay(deep(true), node(group('t')), 'all', 'family')
-    // 3 slots on a circle of radius 51.96: `x1` (in `a`), `x3` (in `c`, in `a`), `x2` (in `a-b`).
+    // 3 slots: `x1` (in `a`), `x3` (in `c`, in `a`), `x2` (in `a-b`). Two levels of frames
+    // are nested in `t`, so the slot radius is 65 / sin(π / 3), 75.06.
+    const slotRadius = 65 / Math.sin(Math.PI / 3)
     const t = shapeOf(layout, 't')
     if (t.shape !== 'circle') throw new Error('the anchor frame is not a circle')
-    expect(t.radius).toBeCloseTo(51.96 + 74, 2)
+    expect(t.radius).toBeCloseTo(75.06 + 86, 2)
     const a = bandOf(layout, 'a')
     const c = bandOf(layout, 'c')
     const ab = bandOf(layout, 'a-b')
+    // The holes would have the radius 7.06 and 25.06. Both are under 30.
     expect(a.inner).toBe(0)
-    expect(a.outer).toBeCloseTo(51.96 + 62, 2)
-    expect(c.inner).toBeCloseTo(1.96, 2)
-    expect(c.outer).toBeCloseTo(101.96, 2)
-    expect(a.start).toBeCloseTo(-QUARTER - Math.PI / 3 + 10 / a.outer, 6)
+    expect(a.outer).toBeCloseTo(75.06 + 68, 2)
+    expect(c.inner).toBe(0)
+    expect(c.outer).toBeCloseTo(125.06, 2)
+    expect(a.start).toBeCloseTo(-QUARTER - Math.PI / 3 + 10 / slotRadius, 6)
     // `a` has the slots 0 and 1, so it ends half way between slot 1 (at π/6) and slot 2.
-    expect(a.end).toBeCloseTo(QUARTER - 10 / a.outer, 6)
-    expect(c.start).toBeCloseTo(-Math.PI / 6 + 15 / c.outer, 6)
-    expect(c.end).toBeCloseTo(QUARTER - 15 / c.outer, 6)
+    expect(a.end).toBeCloseTo(QUARTER - 10 / slotRadius, 6)
+    // `c` has two frames around it, so its sides are 20 inside its slot.
+    expect(c.start).toBeCloseTo(-Math.PI / 6 + 20 / slotRadius, 6)
+    expect(c.end).toBeCloseTo(QUARTER - 20 / slotRadius, 6)
     expect(c.start).toBeGreaterThan(a.start)
     expect(c.end).toBeLessThan(a.end)
     expect(c.outer).toBeLessThan(a.outer)
@@ -1256,7 +1477,7 @@ describe('computeLayout: the shape of a frame at the centre', () => {
 
   it('[GR-38] keeps an empty child frame of the anchor group as a small box at its slot', () => {
     const { layout } = lay(at('all'), node(group('guild')), 1, 'company')
-    expect(shapeOf(layout, 'shop')).toEqual({ shape: 'empty', centre: pos(layout, 'group:shop'), width: 80, height: 50 })
+    expect(shapeOf(layout, 'shop')).toEqual({ shape: 'empty', centre: pos(layout, 'group:shop'), width: 76, height: 48 })
     const guild = shapeOf(layout, 'guild')
     if (guild.shape !== 'circle') throw new Error('the anchor frame is not a circle')
     expect(guild.radius).toBeCloseTo(101.96, 2)
@@ -1266,7 +1487,8 @@ describe('computeLayout: the shape of a frame at the centre', () => {
     const { layout } = lay(at('all'), shopGuild, 1, 'temple')
     expect(shapeOf(layout, 'guild')).toEqual({ shape: 'circle', centre: { x: -180, y: 0 }, radius: 95 })
     expect(shapeOf(layout, 'shop')).toEqual({ shape: 'circle', centre: { x: 180, y: 0 }, radius: 95 })
-    expect(need(layout.ports, 'guild')).toEqual({ x: -180, y: -107 })
+    expect(need(layout.ports, 'guild').x).toBeCloseTo(-180, 6)
+    expect(need(layout.ports, 'guild').y).toBeCloseTo(-111, 6)
     expectClearFrames(layout)
   })
 
@@ -1280,6 +1502,37 @@ describe('computeLayout: the shape of a frame at the centre', () => {
     expect(shapeOf(pairOfTwo, 'temple')).toEqual({
       shape: 'empty', centre: { x: 157.5, y: 0 }, width: 240, height: 140,
     })
+  })
+
+  it('[GR-47] gives a frame nested in an anchor frame no hole when the hole would be under 30', () => {
+    // `guild` with 4 slots: the hole of `shop` would have the radius 77.78 - 50 = 27.78.
+    const small = lay(at('all'), node(group('guild')), 2, 'company').layout
+    expect(bandOf(small, 'shop').inner).toBe(0)
+    // `p` with 8 slots: the hole of `q` has the radius 143.72 - 50 = 93.72. It stays.
+    const large = lay(twoPlusSix, node(group('p')), 2, 'family').layout
+    expect(bandOf(large, 'q').inner).toBeCloseTo(55 / Math.sin(Math.PI / 8) - 50, 6)
+    expect(bandOf(large, 'q').inner).toBeGreaterThanOrEqual(30)
+  })
+
+  it('[GR-45] caps the side room of a slot after 3 levels of frames nested in the anchor frame', () => {
+    // `t` holds `y` and `f1`, which holds `f2`, which holds `f3`, which holds `f4`, which holds `x`.
+    const view = made({
+      entities: ['x', 'y'],
+      groups: { t: 'family', f1: 'family', f2: 'family', f3: 'family', f4: 'family' },
+      members: [['y', 't'], ['f1', 't'], ['f2', 'f1'], ['f3', 'f2'], ['f4', 'f3'], ['x', 'f4']],
+    })
+    const { layout } = lay(view, node(group('t')), 'all', 'family')
+    // 4 levels of frames are nested in `t`. The side room is 30, not 40: the two slots
+    // are on a circle of the radius (45 + 30) / sin(π / 2).
+    // The direct member `y` has the first slot, at the top.
+    expectAt(layout, 'entity:y', 0, -75)
+    expectAt(layout, 'entity:x', 0, 75)
+    // `f3` has 3 frames around it and `f4` has 4. Both sides are 30 inside the slot.
+    const f3 = bandOf(layout, 'f3')
+    const f4 = bandOf(layout, 'f4')
+    expect(f3.start).toBeCloseTo(30 / 75, 6)
+    expect(f4.start).toBeCloseTo(30 / 75, 6)
+    expect(bandOf(layout, 'f1').start).toBeCloseTo(10 / 75, 6)
   })
 
   it('[GR-36] gives no shape and no port in the individual view', () => {

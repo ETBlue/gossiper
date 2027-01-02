@@ -65,26 +65,54 @@ export const MIN_NODE_GAP = 90
 export const PAIR_GAP = 270
 /** Space between the nodes of a frame and its inner and outer edge. */
 export const FRAME_PAD = 50
-/** Extra space for every level of frames that is nested in a frame. */
-export const FRAME_PAD_STEP = 12
-/** Space between the side of a band and the side of its sector, measured on the outer edge. */
-export const FRAME_SIDE_GAP = 5
+/** Extra space for every level of frames that is nested in a frame, for at most 2 levels. */
+export const FRAME_PAD_STEP = 18
 /**
- * How far outside the outer edge the name of a frame sits. The name is about 22 high, so
- * it touches the edge and does not cover the names of the nodes inside the frame.
+ * The room a frame keeps free on each side of its sector, as a share of one place.
+ * The nodes and the nested frames of the frame sit between the two rooms.
  */
-export const FRAME_NAME_GAP = 12
-/** The size of an empty frame that is not an anchor group. */
-export const EMPTY_FRAME_SIZE = { width: 80, height: 50 }
+export const FRAME_SIDE_SHARE = 0.2
+/** How far each side of a band is moved into its sector, as a share of one place. */
+export const FRAME_BAND_INSET = 0.05
+/**
+ * The largest width of one place in a frame, on the lowest ring of the outermost frame
+ * around it, at the smallest radius that ring can have. So a band is only as wide as
+ * its nodes need.
+ */
+export const MAX_PLACE = 120
+/**
+ * Extra room on each side of a slot of an anchor frame, for every level of frames
+ * nested in that anchor frame, for at most 3 levels. The side of a nested frame moves
+ * into its slots by this much for every frame around it.
+ */
+export const SLOT_SIDE_STEP = 10
+/** A frame nested in an anchor frame has no hole when the hole would be smaller than this radius. */
+export const FRAME_HOLE_MIN = 30
+/**
+ * How far outside the outer edge the middle of the name of a frame sits. The name is
+ * about 22 high, so it is clear of the names of the nodes inside the frame.
+ */
+export const FRAME_NAME_GAP = 16
+/** The size of an empty frame that is not an anchor group. It fits in one place of `MIN_NODE_GAP`. */
+export const EMPTY_FRAME_SIZE = { width: 76, height: 48 }
 /** The size of an anchor frame that holds no node. */
 export const EMPTY_ANCHOR_FRAME_SIZE = { width: 240, height: 140 }
 
 /** After this many levels of nested frames the pad stops growing, so it stays under half of `RING_GAP`. */
-const MAX_PAD_STEPS = 3
-/** After this many levels the side gap stops growing, so a band is never narrower than 0. */
-const MAX_SIDE_STEPS = 6
+const MAX_PAD_STEPS = 2
+/** After this many levels the side room of a slot stops growing. */
+const MAX_SLOT_STEPS = 3
 /** A span this close to 2π counts as the whole circle. */
 const WHOLE_CIRCLE_SLACK = 1e-9
+/** Where the name of a band can sit, as a share of its angle range. The middle comes first. */
+const NAME_PLACES = [0.5, 0.25, 0.75, 0.1, 0.9]
+/** Where the name of a circle can sit, as a share of a full turn from the top. The top comes first. */
+const NAME_TURNS = [0, 0.5, 0.25, 0.75]
+/** Two names of frames are clear of each other when their middles are this far apart. */
+const NAME_CLEAR = 70
+/** The radius of the circle around the box of an empty anchor frame: half of its diagonal. */
+const EMPTY_ANCHOR_REACH =
+  Math.hypot(EMPTY_ANCHOR_FRAME_SIZE.width, EMPTY_ANCHOR_FRAME_SIZE.height) / 2
 const ROOT = ''
 
 const GROUP_PREFIX = 'group:'
@@ -118,9 +146,12 @@ function pointAt(centre: Point, radius: number, angle: number): Point {
   return { x: centre.x + radius * Math.cos(angle), y: centre.y + radius * Math.sin(angle) }
 }
 
-/** The radius of a circle that holds `count` places, each `MIN_NODE_GAP` from the next. */
-function circleRadius(count: number): number {
-  return count >= 2 ? MIN_NODE_GAP / 2 / Math.sin(Math.PI / count) : 0
+/**
+ * The radius of a circle that holds `count` places. Each place is `MIN_NODE_GAP` wide,
+ * plus `side` on each side.
+ */
+function circleRadius(count: number, side: number): number {
+  return count >= 2 ? (MIN_NODE_GAP / 2 + side) / Math.sin(Math.PI / count) : 0
 }
 
 /**
@@ -131,21 +162,6 @@ function circleRadius(count: number): number {
 function radiusForPlace(angle: number | undefined): number {
   if (angle === undefined || angle >= Math.PI) return 0
   return MIN_NODE_GAP / 2 / Math.sin(angle / 2)
-}
-
-/**
- * The point of a frame where its lines end. The name of the frame sits there too.
- * A band: the middle angle, `FRAME_NAME_GAP` outside its outer edge. A circle: the same
- * distance above its top. An empty frame: its centre.
- */
-export function portOf(shape: FrameShape): Point {
-  if (shape.shape === 'band') {
-    return pointAt(shape.centre, shape.outer + FRAME_NAME_GAP, (shape.start + shape.end) / 2)
-  }
-  if (shape.shape === 'circle') {
-    return { x: shape.centre.x, y: shape.centre.y - shape.radius - FRAME_NAME_GAP }
-  }
-  return shape.centre
 }
 
 /**
@@ -279,6 +295,15 @@ export function computeLayout(
     })
     .sort(byPathThenKey)
 
+  /** Frame id -> the number of levels of frames that hold a node and are nested in it. */
+  const heights = new Map<string, number>()
+  for (const key of placed) {
+    const path = paths.get(key) ?? []
+    path.forEach((frameId, i) => {
+      heights.set(frameId, Math.max(heights.get(frameId) ?? 0, path.length - 1 - i))
+    })
+  }
+
   // ---- Rules 2 and 4. The centre. ----
 
   // The slots of each end. An anchor group: every placed node inside its frame, directly
@@ -289,7 +314,15 @@ export function computeLayout(
       : [end]
   const [first, second] = ends.map((key) => {
     const slots = slotsOf(key)
-    return { key, slots, radius: circleRadius(slots.length) }
+    const isAnchorGroup = anchorGroupKeys.has(key)
+    // The side room of a slot: one step for every level of frames nested in the anchor frame.
+    const side = isAnchorGroup
+      ? SLOT_SIDE_STEP * Math.min(heights.get(idOf(key)) ?? 0, MAX_SLOT_STEPS)
+      : 0
+    const radius = circleRadius(slots.length, side)
+    // How far the end reaches from its centre. An empty anchor frame is a box.
+    const reach = isAnchorGroup && slots.length === 0 ? EMPTY_ANCHOR_REACH : radius
+    return { key, slots, radius, reach, side }
   })
 
   /** Each end with its centre. */
@@ -297,7 +330,7 @@ export function computeLayout(
   let centreRadius = 0
   if (first && !second) {
     centred.push({ end: first, centre: { x: 0, y: 0 } })
-    centreRadius = first.radius
+    centreRadius = first.reach
   } else if (first && second) {
     // Two plain nodes are `MIN_NODE_GAP` apart. With a group, the two circles are
     // `PAIR_GAP` apart.
@@ -305,8 +338,8 @@ export function computeLayout(
       anchorGroupKeys.size === 0 ? MIN_NODE_GAP : first.radius + second.radius + PAIR_GAP
     centred.push({ end: first, centre: { x: -between / 2, y: 0 } })
     centred.push({ end: second, centre: { x: between / 2, y: 0 } })
-    // The radius of the smallest circle around (0, 0) that holds both circles.
-    centreRadius = between / 2 + Math.max(first.radius, second.radius)
+    // The radius of the smallest circle around (0, 0) that holds both ends.
+    centreRadius = between / 2 + Math.max(first.reach, second.reach)
   }
 
   const atCentre = new Set<string>()
@@ -335,15 +368,15 @@ export function computeLayout(
     parts.set(id, part)
     return part
   }
-  /** Frame id -> its lowest and highest level, and how many frames are around it. Only for a frame that holds a ring node. */
-  const bands = new Map<string, { low: number; high: number; depth: number }>()
+  /** Frame id -> its lowest and highest level. Only for a frame that holds a ring node. */
+  const bands = new Map<string, { low: number; high: number }>()
   for (const key of placed) {
     if (atCentre.has(key)) continue
     const level = levels.get(key) ?? 0
     const path = paths.get(key) ?? []
     path.forEach((frameId, i) => {
       partOf(i === 0 ? ROOT : (path[i - 1] ?? ROOT)).children.add(frameId)
-      const band = bands.get(frameId) ?? { low: level, high: level, depth: i }
+      const band = bands.get(frameId) ?? { low: level, high: level }
       band.low = Math.min(band.low, level)
       band.high = Math.max(band.high, level)
       bands.set(frameId, band)
@@ -355,20 +388,24 @@ export function computeLayout(
   // The weight of the direct nodes of a part: the largest number of them on any one ring.
   const directWeight = (id: string): number =>
     Math.max(0, ...[...(parts.get(id)?.direct.values() ?? [])].map((list) => list.length))
-  // The weight of a part: its direct nodes, plus every frame nested in it.
+  // The weight of a part: its direct nodes, plus every frame nested in it. A frame also
+  // counts the room on its two sides.
   const weightOf = (id: string): number =>
-    [...(parts.get(id)?.children ?? [])].reduce((sum, child) => sum + weightOf(child), directWeight(id))
+    [...(parts.get(id)?.children ?? [])].reduce(
+      (sum, child) => sum + weightOf(child),
+      directWeight(id) + (id === ROOT ? 0 : 2 * FRAME_SIDE_SHARE),
+    )
 
-  /** Frame id -> where its sector starts, and the angle it spans. */
-  const sectors = new Map<string, { start: number; span: number }>()
+  /** Frame id -> where its sector starts, the angle it spans, and the angle of one place in it. */
+  const sectors = new Map<string, { start: number; span: number; unit: number }>()
   /** Level -> node key -> angle. */
   const angles = new Map<number, Map<string, number>>()
   /** Level -> the angle of the narrowest place on that ring. */
   const narrowest = new Map<number, number>()
   /**
-   * Shares the angle range of a part. A frame: its direct nodes first, then the frames
-   * nested in it, by frame id. The whole circle: the frames first, by frame id, then the
-   * nodes that have no frame.
+   * Shares the angle range of a part. A frame: the room on its side, its direct nodes,
+   * the frames nested in it by frame id, and the room on its other side. The whole
+   * circle: the frames first, by frame id, then the nodes that have no frame.
    */
   const share = (id: string, start: number, span: number): void => {
     const part = parts.get(id)
@@ -377,15 +414,25 @@ export function computeLayout(
     const unit = span / weight
     const children = [...part.children].sort(compareText)
     const childSpan = children.reduce((sum, child) => sum + unit * weightOf(child), 0)
-    let next = id === ROOT ? start : start + unit * directWeight(id)
+    const directSpan = unit * directWeight(id)
+    const directStart = id === ROOT ? start + childSpan : start + unit * FRAME_SIDE_SHARE
+    let next = id === ROOT ? start : directStart + directSpan
     for (const child of children) {
-      const own = unit * weightOf(child)
-      sectors.set(child, { start: next, span: own })
-      share(child, next, own)
+      const childWeight = weightOf(child)
+      const own = unit * childWeight
+      let used = own
+      if (id === ROOT) {
+        // A place in an outermost frame is at most `MAX_PLACE` wide on the lowest ring of
+        // the frame. A frame that gets more than that sits in the middle of its share.
+        const lowest = centreRadius + (bands.get(child)?.low ?? 1) * RING_GAP
+        const place = 2 * Math.asin(Math.min(1, MAX_PLACE / 2 / lowest))
+        used = Math.min(own, place * childWeight)
+      }
+      const childStart = next + (own - used) / 2
+      sectors.set(child, { start: childStart, span: used, unit: used / childWeight })
+      share(child, childStart, used)
       next += own
     }
-    const directStart = id === ROOT ? start + childSpan : start
-    const directSpan = unit * directWeight(id)
     for (const [level, list] of part.direct) {
       const ring = angles.get(level) ?? new Map<string, number>()
       // `placed` is sorted, so each list is in node key order.
@@ -413,27 +460,18 @@ export function computeLayout(
   // ---- Rule 10. The shape of every frame, and the point where its lines end. ----
 
   const origin = { x: 0, y: 0 }
-  /** Frame id -> the number of levels of frames that hold a node and are nested in it. */
-  const heights = new Map<string, number>()
-  for (const key of placed) {
-    const path = paths.get(key) ?? []
-    path.forEach((frameId, i) => {
-      heights.set(frameId, Math.max(heights.get(frameId) ?? 0, path.length - 1 - i))
-    })
-  }
   const padOf = (frameId: string) =>
     FRAME_PAD + FRAME_PAD_STEP * Math.min(heights.get(frameId) ?? 0, MAX_PAD_STEPS)
-  /** A band from `start` over `span`. A band that is not the whole circle is made narrower. */
+  /** A band from `start` over `span`. A band that is not the whole circle is made narrower by `inset` on each side. */
   const bandShape = (
-    centre: Point, start: number, span: number, inner: number, outer: number, depth: number,
+    centre: Point, start: number, span: number, inner: number, outer: number, inset: number,
   ): FrameShape & { shape: 'band' } => {
     const whole = span >= FULL_CIRCLE - WHOLE_CIRCLE_SLACK
-    const inset = whole ? 0 : (FRAME_SIDE_GAP * Math.min(depth + 1, MAX_SIDE_STEPS)) / outer
     return {
       shape: 'band',
       centre,
-      start: start + inset,
-      end: start + span - inset,
+      start: whole ? start : start + inset,
+      end: whole ? start + span : start + span - inset,
       inner: Math.max(0, inner),
       outer,
     }
@@ -453,7 +491,7 @@ export function computeLayout(
       sector.span,
       (layout.rings.get(band.low) ?? 0) - pad,
       (layout.rings.get(band.high) ?? 0) + pad,
-      band.depth,
+      sector.unit * FRAME_BAND_INSET,
     )
     // The anchor entity is inside this frame: the band starts at a circle around it.
     layout.shapes.set(frameId, aroundAnchor.has(frameId) ? { ...shape, inner: pad, hub: pad } : shape)
@@ -489,15 +527,19 @@ export function computeLayout(
     const step = FULL_CIRCLE / count
     for (const [frameId, { from, to, depth }] of nested) {
       const pad = padOf(frameId)
+      const hole = end.radius - pad
+      // Each side moves into the slots by one step for every frame around this frame.
+      // With one slot the frame is the whole circle, and the radius is 0.
+      const inset = end.radius > 0 ? (SLOT_SIDE_STEP * Math.min(depth, MAX_SLOT_STEPS)) / end.radius : 0
       layout.shapes.set(
         frameId,
         bandShape(
           centre,
           START_ANGLE + step * (from - 0.5),
           step * (to - from + 1),
-          end.radius - pad,
+          hole < FRAME_HOLE_MIN ? 0 : hole,
           end.radius + pad,
-          depth,
+          inset,
         ),
       )
     }
@@ -511,8 +553,40 @@ export function computeLayout(
     }
   }
 
+  // The point of every frame: where its lines end and where its name sits. The
+  // innermost frames choose first. A frame takes the first of its choices that is clear
+  // of the names that are already placed, or else the one that is furthest from them.
+  const depthOfFrame = (frameId: string) => paths.get(GROUP_PREFIX + frameId)?.length ?? 0
+  const deepestFirst = [...layout.shapes.keys()].sort(
+    (a, b) => depthOfFrame(b) - depthOfFrame(a) || compareText(a, b),
+  )
+  const names: Point[] = []
+  for (const frameId of deepestFirst) {
+    const shape = layout.shapes.get(frameId)
+    if (!shape) continue
+    if (shape.shape === 'empty') {
+      layout.ports.set(frameId, shape.centre)
+      continue
+    }
+    const choices =
+      shape.shape === 'band'
+        ? NAME_PLACES.map((part) =>
+            pointAt(shape.centre, shape.outer + FRAME_NAME_GAP, shape.start + (shape.end - shape.start) * part),
+          )
+        : NAME_TURNS.map((turn) =>
+            pointAt(shape.centre, shape.radius + FRAME_NAME_GAP, START_ANGLE + turn * FULL_CIRCLE),
+          )
+    const clear = (point: Point) =>
+      Math.min(Infinity, ...names.map((other) => Math.hypot(point.x - other.x, point.y - other.y)))
+    const port =
+      choices.find((choice) => clear(choice) >= NAME_CLEAR) ??
+      choices.reduce((best, choice) => (clear(choice) > clear(best) ? choice : best))
+    names.push(port)
+    layout.ports.set(frameId, port)
+  }
+
   layout.shapes = new Map([...layout.shapes].sort(([a], [b]) => compareText(a, b)))
-  for (const [frameId, shape] of layout.shapes) layout.ports.set(frameId, portOf(shape))
+  layout.ports = new Map([...layout.ports].sort(([a], [b]) => compareText(a, b)))
 
   layout.positions = new Map([...layout.positions].sort(([a], [b]) => compareText(a, b)))
   return layout

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { Part } from './buildElements'
-import { COLORS, ENDED_GREY, lineLook } from './style'
+import { COLORS, ENDED_GREY, lineLook, stylesheet } from './style'
 
 const part = (colorKey: string, ended = false): Part => ({ kind: 'relationship', colorKey, ended })
 
@@ -51,5 +51,53 @@ describe('lineLook', () => {
     const colours = keys.map((key) => COLORS[key])
     expect(colours.every((colour) => typeof colour === 'string')).toBe(true)
     expect(new Set([...colours, ENDED_GREY]).size).toBe(keys.length + 1)
+  })
+})
+
+/** The value of one style of one rule, for an element with this data. */
+function styleOf(selector: string, name: string, data: Record<string, unknown> = {}): unknown {
+  const rule = stylesheet.find((each) => each.selector === selector)
+  if (!rule) throw new Error(`there is no rule "${selector}"`)
+  const value = rule.style[name]
+  return typeof value === 'function' ? value({ data: (key) => data[key] }) : value
+}
+
+describe('stylesheet', () => {
+  const box = { shape: { shape: 'empty', width: 240, height: 140 } }
+  const circle = { shape: { shape: 'circle', radius: 50 } }
+
+  it('[GR-50] gives the tag of a frame that is a box no fill and no border, by its shape', () => {
+    expect(styleOf('node.frame', 'background-opacity', box)).toBe(0)
+    expect(styleOf('node.frame', 'border-width', box)).toBe(0)
+    expect(styleOf('node.frame', 'width', box)).toBe(240)
+    expect(styleOf('node.frame', 'height', box)).toBe(140)
+    // The anchor rule comes later. It must not give the box a border again.
+    expect(styleOf('node.frame.anchor', 'border-width', box)).toBe(0)
+    // No rule decides this by the classes `bare` or `empty`.
+    expect(stylesheet.filter((rule) => /\.(bare|empty)/.test(rule.selector))).toEqual([])
+  })
+
+  it('[GR-50] gives the tag of a frame that holds a node a white fill and a border', () => {
+    expect(styleOf('node.frame', 'background-opacity', circle)).toBe(1)
+    expect(styleOf('node.frame', 'border-width', circle)).toBe(1)
+    expect(styleOf('node.frame.anchor', 'border-width', circle)).toBe(2.5)
+    // The tag is as wide as its name: 13 for each character, and 14.
+    expect(styleOf('node.frame', 'width', { ...circle, label: '測試商會' })).toBe(66)
+    expect(styleOf('node.frame', 'height', circle)).toBe(22)
+  })
+
+  it('[LN-27] writes the label of a line level, on a solid background', () => {
+    expect(styleOf('edge', 'text-rotation')).toBe('none')
+    expect(styleOf('edge', 'text-background-opacity')).toBe(1)
+    expect(styleOf('edge', 'text-margin-y')).toBe(-11)
+  })
+
+  it('[LN-25] draws a line with the class `bend` as a curve with one control point', () => {
+    expect(styleOf('edge.bend', 'curve-style')).toBe('unbundled-bezier')
+    expect(styleOf('edge.bend', 'control-point-distances', { bend: -60 })).toBe(-60)
+    expect(styleOf('edge.bend', 'control-point-weights')).toBe(0.5)
+    // The rule comes after the rule `edge`, so it wins over the plain curve style.
+    const selectors = stylesheet.map((rule) => rule.selector)
+    expect(selectors.indexOf('edge.bend')).toBeGreaterThan(selectors.indexOf('edge'))
   })
 })

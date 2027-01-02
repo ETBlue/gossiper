@@ -52,6 +52,7 @@ src/
     buildElements.ts               view + layout + settings -> Cytoscape elements (pure)
     framePath.ts                   frame shape -> SVG path, and the frame under a point (pure)
     style.ts                       colours and the Cytoscape stylesheet, as plain values
+    viewBox.ts                     elements -> frames, the box of the map, and the fit (pure)
     GraphCanvas.tsx                the only file that touches Cytoscape. It also draws the frame layer.
   state/
     settings.ts                    settings type, defaults, URL read and write
@@ -66,8 +67,9 @@ src/
 ```
 
 Every file in `model/` and `view/` that holds a function, and `graph/buildElements.ts`,
-`graph/framePath.ts` and `graph/style.ts`, has a test file next to it, named
-`<name>.test.ts`.
+`graph/framePath.ts`, `graph/style.ts` and `graph/viewBox.ts`, has a test file next to it,
+named `<name>.test.ts`. `graph/GraphCanvas.test.tsx` tests the map with a stand-in for
+Cytoscape.
 
 ## Rules
 
@@ -109,8 +111,8 @@ Every file in `model/` and `view/` that holds a function, and `graph/buildElemen
    its title, in square brackets, for example `[SP-03]`. A new edge case is added to
    `docs/edge-cases.md` in the same commit as its test. Each test table in the plan gives the
    case ID of every row.
-10. **Pure code.** Code in `src/model`, `src/view`, `src/graph/buildElements.ts` and
-    `src/graph/framePath.ts` is pure. It does not import React or Cytoscape. Only
+10. **Pure code.** Code in `src/model`, `src/view`, `src/graph/buildElements.ts`,
+    `src/graph/framePath.ts` and `src/graph/viewBox.ts` is pure. It does not import React or Cytoscape. Only
     `src/graph/GraphCanvas.tsx` imports Cytoscape.
 11. **Edge cases doc.** `docs/edge-cases.md` lists every edge case. Keep it up to date: a
     change to a rule changes its cases in the same commit.
@@ -118,4 +120,6 @@ Every file in `model/` and `view/` that holds a function, and `graph/buildElemen
     gives every frame a shape: a band on the rings, a circle for an anchor frame, or a
     small box for an empty frame. `GraphCanvas` draws the shapes on its own layer under
     the graph. A frame is never a compound node of Cytoscape, and no element has
-    `data.parent`.
+    `data.parent`. A band is only as wide as its nodes need.
+13. **A line never passes through a third node.** `buildElements` gives such a line the
+    class `bend` and a fixed bend, and the stylesheet draws it as a curve.

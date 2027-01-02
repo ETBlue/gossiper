@@ -4,15 +4,17 @@ import { buildSnapshot } from '../model/buildSnapshot'
 import { DraftUniverse, type Certainty, type ClaimKind, type GroupKind, type NodeRef } from '../model/draft'
 import { Snapshot, type SnapshotClaim, type SnapshotName } from '../model/snapshot'
 import { importance, interactionStrength } from '../view/computed'
-import { computeLayout, type GroupBy } from '../view/computeLayout'
+import { computeLayout, type GroupBy, type Layout, type Point } from '../view/computeLayout'
 import { computeLevels, type Anchor, type Depth } from '../view/computeLevels'
 import { selectVisible, type Visible, type VisibleClaim, type VisibleNode } from '../view/selectVisible'
 import type { Viewer } from '../view/viewer'
 import {
+  BEND_STEPS,
   buildElements,
   KIND_ORDER,
   sortClaims,
   type GraphElement,
+  type GraphInput,
   type LineMode,
   type NodeData,
 } from './buildElements'
@@ -117,6 +119,7 @@ type ClaimInput = {
   oneWay?: boolean
   relationshipType?: VisibleClaim['relationshipType']
   ended?: boolean
+  tone?: VisibleClaim['tone']
 }
 
 /** A view of entities, groups and claims. A current membership claim also fills `membership`. */
@@ -150,6 +153,7 @@ function view(entities: string[], groups: Record<string, GroupKind>, claims: Cla
       knownBy: [],
       ended: claim.ended ?? false,
       private: false,
+      ...(claim.tone !== undefined ? { tone: claim.tone } : {}),
       ...proof,
     })),
     events: [],
@@ -210,6 +214,78 @@ function twoFamilyView(): Visible {
     sources: [{ id: 'book', title: text('book'), kind: 'novel' }],
   })
   return selectVisible(made, { versionId: 'v', limit: 1 })
+}
+
+/** Calls `buildElements` on a hand-made view, with values that the test sets itself. */
+function buildWith(visible: Visible, changes: Partial<GraphInput> = {}, groupBy: GroupBy = 'none'): GraphElement[] {
+  const anchor = node(entity('a'))
+  const levels = computeLevels(visible, anchor, 'all')
+  return buildElements({
+    visible,
+    levels,
+    layout: computeLayout(visible, levels, anchor, groupBy),
+    lineMode: 'single',
+    kinds: [],
+    certainties: [],
+    strength: interactionStrength(visible),
+    importance: importance(visible),
+    ...changes,
+  })
+}
+
+/** A layout with these positions and nothing else. */
+function layoutAt(positions: Record<string, Point>): Layout {
+  return {
+    positions: new Map(Object.entries(positions)),
+    rings: new Map(),
+    frames: new Map(),
+    anchorCentres: new Map(),
+    shapes: new Map(),
+    ports: new Map(),
+  }
+}
+
+/** Builds the elements of a hand-made view with every node at a given position. */
+function buildAt(visible: Visible, positions: Record<string, Point>, lineMode: LineMode = 'single'): GraphElement[] {
+  return buildElements({
+    visible,
+    levels: new Map(Object.keys(positions).map((key) => [key, key === 'entity:a' ? 0 : 1])),
+    layout: layoutAt(positions),
+    lineMode,
+    kinds: [],
+    certainties: [],
+    strength: new Map(),
+    importance: new Map(),
+  })
+}
+
+/**
+ * How close the drawn line of an edge comes to the edge of any third node. A straight
+ * line, or a curve with one control point: `bend` away from the middle of the straight
+ * line, on the side that is clockwise from the direction source to target.
+ */
+function clearanceOf(elements: GraphElement[], edge: EdgeElement): number {
+  const from = nodeOf(elements, edge.data.source).position
+  const to = nodeOf(elements, edge.data.target).position
+  if (!from || !to) throw new Error(`an end of "${edge.data.id}" has no position`)
+  const length = Math.hypot(to.x - from.x, to.y - from.y)
+  const bend = edge.data.bend ?? 0
+  const control = {
+    x: (from.x + to.x) / 2 - ((to.y - from.y) / length) * bend,
+    y: (from.y + to.y) / 2 + ((to.x - from.x) / length) * bend,
+  }
+  let clearance = Infinity
+  for (const other of nodesOf(elements)) {
+    if (other.data.id === edge.data.source || other.data.id === edge.data.target || !other.position) continue
+    const reach = has(other, 'frame') ? 11 : other.data.size / 2
+    for (let i = 0; i <= 200; i += 1) {
+      const t = i / 200
+      const x = (1 - t) * (1 - t) * from.x + 2 * t * (1 - t) * control.x + t * t * to.x
+      const y = (1 - t) * (1 - t) * from.y + 2 * t * (1 - t) * control.y + t * t * to.y
+      clearance = Math.min(clearance, Math.hypot(x - other.position.x, y - other.position.y) - reach)
+    }
+  }
+  return clearance
 }
 
 const JIA_YI = 'entity:jia|entity:yi'
@@ -637,7 +713,7 @@ describe('buildElements: groups and frames', () => {
     expect(has(frame, 'bare')).toBe(true)
     expect(has(frame, 'empty')).toBe(false)
     expect(frame.position).toBeDefined()
-    expect(frame.data.shape).toEqual({ shape: 'empty', centre: frame.position, width: 80, height: 50 })
+    expect(frame.data.shape).toEqual({ shape: 'empty', centre: frame.position, width: 76, height: 48 })
     expect(findEdge(elements, 'entity:a|group:fam-1')).toBeDefined()
   })
 
@@ -950,5 +1026,233 @@ describe('buildElements: selection, node data and order', () => {
     expect(ids).toEqual([...frames, ...others, ...edges])
     expect(others).toEqual([...others].sort())
     expect(edges).toEqual([...edges].sort())
+  })
+})
+
+describe('buildElements: a line that would pass through a third node', () => {
+  const three = view(['a', 'b', 'c'], {}, [tie('a', 'b')])
+
+  it('[LN-25] keeps a line straight when no third node is on it', () => {
+    const elements = buildAt(three, { 'entity:a': { x: 0, y: 0 }, 'entity:b': { x: 200, y: 0 }, 'entity:c': { x: 100, y: 20 } })
+    const edge = edgeOf(elements, 'entity:a|entity:b')
+    // `c` has the radius 15. Its edge is 5 from the line, and 4 is enough.
+    expect(has(edge, 'bend')).toBe(false)
+    expect(edge.data.bend).toBeUndefined()
+  })
+
+  it('[LN-25] bends a line that passes through a third node, to the first side that is clear', () => {
+    const elements = buildAt(three, { 'entity:a': { x: 0, y: 0 }, 'entity:b': { x: 200, y: 0 }, 'entity:c': { x: 100, y: 18 } })
+    const edge = edgeOf(elements, 'entity:a|entity:b')
+    // The edge of `c` is 3 from the straight line. With the bend 60 the middle of the
+    // curve is at (100, 30): inside `c`. So the line bends to the other side.
+    expect(has(edge, 'bend')).toBe(true)
+    expect(edge.data.bend).toBe(-60)
+    expect(BEND_STEPS.slice(0, 4)).toEqual([60, -60, 120, -120])
+    expect(clearanceOf(elements, edge)).toBeGreaterThanOrEqual(4)
+  })
+
+  it('[LN-25] takes the bend 60 first when both sides are clear', () => {
+    const elements = buildAt(three, { 'entity:a': { x: 0, y: 0 }, 'entity:b': { x: 200, y: 0 }, 'entity:c': { x: 100, y: 0 } })
+    expect(edgeOf(elements, 'entity:a|entity:b').data.bend).toBe(60)
+    // The same line, with the nodes given the other way round, bends the same way on the map.
+    const turned = buildAt(view(['a', 'b', 'c'], {}, [tie('b', 'a')]), {
+      'entity:a': { x: 0, y: 0 }, 'entity:b': { x: 200, y: 0 }, 'entity:c': { x: 100, y: 0 },
+    })
+    expect(edgeOf(turned, 'entity:a|entity:b').data.bend).toBe(60)
+  })
+
+  it('[LN-25] takes a larger bend when the small one passes through another node', () => {
+    const four = view(['a', 'b', 'c', 'd', 'e'], {}, [tie('a', 'b')])
+    const elements = buildAt(four, {
+      'entity:a': { x: 0, y: 0 }, 'entity:b': { x: 200, y: 0 },
+      'entity:c': { x: 100, y: 0 }, 'entity:d': { x: 100, y: 30 }, 'entity:e': { x: 100, y: -30 },
+    })
+    const edge = edgeOf(elements, 'entity:a|entity:b')
+    // 60 and -60 pass through `d` and `e`. With 120 the middle of the curve is at (100, 60).
+    expect(edge.data.bend).toBe(120)
+    expect(clearanceOf(elements, edge)).toBeGreaterThanOrEqual(4)
+  })
+
+  it('[LN-25] bends every line of a pair in multiple mode, and keeps them apart', () => {
+    const two = view(['a', 'b', 'c'], {}, [
+      tie('a', 'b'),
+      { id: 'thought-a-b', kind: 'thought', from: 'a', to: 'b' },
+    ])
+    const positions = { 'entity:a': { x: 0, y: 0 }, 'entity:b': { x: 200, y: 0 }, 'entity:c': { x: 100, y: 0 } }
+    const elements = buildAt(two, positions, 'multiple')
+    const bends = edgesOf(elements).map((edge) => [edge.data.id, edge.data.bend])
+    // The two lines are 48 apart. Around 60 the nearer one (36) is 3 from `c`. Around 120 both are clear.
+    expect(bends).toEqual([
+      ['entity:a|entity:b#relationship', 96],
+      ['entity:a|entity:b#thought', 144],
+    ])
+    for (const edge of edgesOf(elements)) expect(clearanceOf(elements, edge)).toBeGreaterThanOrEqual(4)
+    // With `c` out of the way the two lines keep the fan of Cytoscape: no bend.
+    const free = buildAt(two, { ...positions, 'entity:c': { x: 100, y: 90 } }, 'multiple')
+    expect(withClass(free, 'bend')).toEqual([])
+  })
+
+  it('[LN-25] bends the lines of the default view that pass through `jia`, `yi` and `ji`', () => {
+    const elements = build({ depth: 2 })
+    expect(withClass(elements, 'bend')).toContain('entity:ji|group:guild')
+    expect(withClass(elements, 'bend')).toContain('entity:bing|entity:yi')
+    // A line between the anchor and a node on ring 1 is clear, so it stays straight.
+    expect(has(edgeOf(elements, JIA_YI), 'bend')).toBe(false)
+  })
+
+  it('[LN-25] keeps every line of the test universe clear of every third node', () => {
+    const anchors = [node(entity('jia')), node(entity('geng')), node(group('guild')), pair(group('shop'), group('guild'))]
+    for (const groupBy of ['none', 'family', 'company', 'temple'] as const) {
+      for (const anchor of anchors) {
+        for (const depth of [1, 2, 'all'] as const) {
+          for (const lineMode of ['single', 'multiple'] as const) {
+            const elements = build({ groupBy, anchor, depth, lineMode })
+            for (const edge of edgesOf(elements)) {
+              // In multiple mode, a pair with several lines and no bend has the fan of Cytoscape.
+              if (lineMode === 'multiple' && edge.data.bend === undefined) {
+                const sameEnds = edgesOf(elements).filter(
+                  (other) => other.data.source === edge.data.source && other.data.target === edge.data.target,
+                )
+                if (sameEnds.length > 1) continue
+              }
+              const where = `${edge.data.id}, ${groupBy}, ${JSON.stringify(anchor)}, depth ${depth}, ${lineMode}`
+              expect(clearanceOf(elements, edge), where).toBeGreaterThanOrEqual(4)
+            }
+          }
+        }
+      }
+    }
+  })
+})
+
+describe('buildElements: rules that had no test', () => {
+  it('[LN-26] gives a line in single mode the tone of its main claim', () => {
+    const made = view(['a', 'b'], {}, [
+      { ...tie('a', 'b'), tone: 'positive' },
+      { id: 'thought-a-b', kind: 'thought', from: 'a', to: 'b', tone: 'negative' },
+    ])
+    expect(classesOf(edgeOf(buildWith(made), 'entity:a|entity:b'))).toContain('tone-positive')
+    expect(classesOf(edgeOf(buildWith(made), 'entity:a|entity:b'))).not.toContain('tone-negative')
+    // The main claim has no tone: the line has no tone.
+    const plain = view(['a', 'b'], {}, [
+      tie('a', 'b'),
+      { id: 'thought-a-b', kind: 'thought', from: 'a', to: 'b', tone: 'negative' },
+    ])
+    expect(classesOf(edgeOf(buildWith(plain), 'entity:a|entity:b')).filter((name) => name.startsWith('tone-'))).toEqual([])
+  })
+
+  it('[LN-26] gives a line in multiple mode a tone only when all its claims have the same tone', () => {
+    const thought = (id: string, tone: VisibleClaim['tone']): ClaimInput => ({ id, kind: 'thought', from: 'a', to: 'b', tone })
+    const tones = (claims: ClaimInput[]) =>
+      classesOf(edgeOf(buildWith(view(['a', 'b'], {}, claims), { lineMode: 'multiple' }), 'entity:a|entity:b#thought'))
+        .filter((name) => name.startsWith('tone-'))
+    expect(tones([thought('t1', 'positive'), thought('t2', 'positive')])).toEqual(['tone-positive'])
+    expect(tones([thought('t1', 'positive'), thought('t2', 'negative')])).toEqual([])
+    expect(tones([thought('t1', 'positive'), thought('t2', undefined)])).toEqual([])
+  })
+
+  it('[LY-07] puts a frame before the frame nested in it, though its id sorts later', () => {
+    const made = view(['a', 'x', 'y', 'z'], { 'z-parent': 'family', 'a-child': 'family', 'm-other': 'family' }, [
+      tie('a', 'x'), tie('a', 'y'), tie('a', 'z'),
+      member('a-child', 'z-parent'), member('x', 'a-child'), member('y', 'z-parent'), member('z', 'm-other'),
+    ])
+    const elements = buildWith(made, {}, 'family')
+    // Depth first: `m-other` and `z-parent` have no frame around them. Then by id.
+    expect(withClass(elements, 'frame')).toEqual(['group:m-other', 'group:z-parent', 'group:a-child'])
+    expect(elements.slice(0, 3).map((element) => element.data.id)).toEqual(['group:m-other', 'group:z-parent', 'group:a-child'])
+  })
+
+  it('[LY-07] sorts the plain nodes and the claim ids, whatever the order of the input', () => {
+    const made = view(['c', 'a', 'b'], {}, [
+      { id: 'z-claim', kind: 'thought', from: 'a', to: 'b' },
+      { id: 'm-claim', kind: 'relationship', from: 'b', to: 'a' },
+      { id: 'a-claim', kind: 'address', from: 'a', to: 'b' },
+      tie('c', 'a'),
+    ])
+    const elements = buildWith(made)
+    expect(nodesOf(elements).map((element) => element.data.id)).toEqual(['entity:a', 'entity:b', 'entity:c'])
+    expect(edgeOf(elements, 'entity:a|entity:b').data.claimIds).toEqual(['a-claim', 'm-claim', 'z-claim'])
+  })
+
+  it('[LY-22] gives no empty mark to a group with no member that is not the anchor', () => {
+    const made = view(['a'], { g: 'company' }, [tie('a', 'g')])
+    const plain = nodeOf(buildWith(made), 'group:g')
+    expect(classesOf(plain)).toEqual(['group'])
+    const framed = nodeOf(buildWith(made, {}, 'company'), 'group:g')
+    expect(classesOf(framed)).toEqual(['frame', 'bare'])
+  })
+
+  it('[LY-06] caps the size of a node at 70 and the width of a line at 8', () => {
+    const made = view(['a', 'b', 'c'], {}, [tie('a', 'b'), tie('a', 'c')])
+    const elements = buildWith(made, {
+      importance: new Map([['entity:a', 100], ['entity:b', 25], ['entity:c', 44.45]]),
+      strength: new Map([['entity:a|entity:b', 10], ['entity:a|entity:c', 6.5]]),
+    })
+    // 30 + 6 × √100 = 90: capped. 30 + 6 × √25 = 60: not capped.
+    expect(nodeOf(elements, 'entity:a').data.size).toBe(70)
+    expect(nodeOf(elements, 'entity:b').data.size).toBe(60)
+    expect(nodeOf(elements, 'entity:c').data.size).toBeGreaterThan(69.9)
+    expect(nodeOf(elements, 'entity:c').data.size).toBeLessThanOrEqual(70)
+    // 1.5 + 10 = 11.5: capped. 1.5 + 6.5 = 8: the cap itself.
+    expect(edgeOf(elements, 'entity:a|entity:b').data.width).toBe(8)
+    expect(edgeOf(elements, 'entity:a|entity:c').data.width).toBe(8)
+    const thin = buildWith(made, { strength: new Map([['entity:a|entity:b', 6.4]]) })
+    expect(edgeOf(thin, 'entity:a|entity:b').data.width).toBeCloseTo(7.9, 6)
+  })
+
+  it('[LN-09] draws no arrow in multiple mode when only some claims of the line are one-way', () => {
+    const made = view(['a', 'b'], {}, [
+      { ...tie('a', 'b'), id: 'r1', oneWay: true },
+      { ...tie('a', 'b'), id: 'r2' },
+    ])
+    const multiple = edgeOf(buildWith(made, { lineMode: 'multiple' }), 'entity:a|entity:b#relationship')
+    expect(classesOf(multiple).filter((name) => name.startsWith('arrow-') || name === 'two-way-differs')).toEqual([])
+    // Single mode: the main claim `r1` is one-way, so the line has an arrow.
+    expect(has(edgeOf(buildWith(made), 'entity:a|entity:b'), 'arrow-to')).toBe(true)
+  })
+
+  it('[LN-02] gives every line of a pair in multiple mode the width of the pair', () => {
+    const made = view(['a', 'b'], {}, [tie('a', 'b'), { id: 'thought-a-b', kind: 'thought', from: 'a', to: 'b' }])
+    const elements = buildWith(made, { lineMode: 'multiple', strength: new Map([['entity:a|entity:b', 2]]) })
+    expect(edgesOf(elements).map((edge) => edge.data.width)).toEqual([3.5, 3.5])
+    expect(edgesOf(elements).map((edge) => edge.data.count)).toEqual([1, 1])
+  })
+
+  it('[LN-15] makes a part grey only when every claim of that kind has ended', () => {
+    const thought = (id: string, ended: boolean): ClaimInput => ({ id, kind: 'thought', from: 'a', to: 'b', ended })
+    const partsOfView = (claims: ClaimInput[]) =>
+      edgeOf(buildWith(view(['a', 'b'], {}, [tie('a', 'b'), ...claims])), 'entity:a|entity:b').data.parts
+    expect(partsOfView([thought('t1', true), thought('t2', false)])).toEqual([
+      { kind: 'relationship', colorKey: 'rel-family', ended: false },
+      { kind: 'thought', colorKey: 'kind-thought', ended: false },
+    ])
+    expect(partsOfView([thought('t1', true), thought('t2', true)])).toEqual([
+      { kind: 'relationship', colorKey: 'rel-family', ended: false },
+      { kind: 'thought', colorKey: 'kind-thought', ended: true },
+    ])
+  })
+
+  it('[LN-16] orders the sub-types of a relationship for the main claim', () => {
+    const order = ['family', 'romance', 'employment', 'loyalty', 'mentor', 'friendship', 'rivalry', 'other'] as const
+    // The claim ids sort the other way round, so only the sub-type can give this order.
+    const claims = order.map((relationshipType, i) => ({
+      ...tie('a', 'b'), id: `claim-${9 - i}`, relationshipType,
+    }))
+    const sorted = sortClaims(view(['a', 'b'], {}, [...claims].reverse()).claims)
+    expect(sorted.map((claim) => claim.relationshipType)).toEqual([...order])
+  })
+
+  it('[LN-03] draws no line for an ended membership of a node that is inside the frame', () => {
+    // `x` left `f` once and is a member again. The frame shows both memberships.
+    const made = view(['a', 'x'], { f: 'family' }, [
+      tie('a', 'x'),
+      member('x', 'f'),
+      { ...member('x', 'f'), id: 'member-x-f-old', ended: true },
+    ])
+    const framed = buildWith(made, {}, 'family')
+    expect(holderOf(framed, 'entity:x')).toBe('group:f')
+    expect(membershipEdges(framed)).toEqual([])
+    // The individual view draws the line, with both claims.
+    expect(edgeOf(buildWith(made), 'entity:x|group:f').data.claimIds).toEqual(['member-x-f', 'member-x-f-old'])
   })
 })

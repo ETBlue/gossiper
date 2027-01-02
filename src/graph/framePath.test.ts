@@ -60,11 +60,24 @@ describe('framePath', () => {
     )
   })
 
-  it('[GR-43] rounds every number to 2 places and never writes -0', () => {
-    const path = framePath({ shape: 'band', centre: origin, start: -HALF, end: HALF, inner: 100, outer: 200 })
-    expect(path).toBe('M 0 -200 A 200 200 0 0 1 0 200 L 0 100 A 100 100 0 0 0 0 -100 Z')
+  it('[GR-43] uses the short arc round the anchor for a band wider than 180 degrees', () => {
+    const band: FrameShape = {
+      shape: 'band', centre: origin, start: -HALF, end: Math.PI, inner: 50, outer: 200, hub: 50,
+    }
+    // The band takes 270 degrees. The circle round the anchor goes the other 90 degrees,
+    // clockwise from (-50, 0) to (0, -50).
+    expect(framePath(band)).toBe('M 0 -200 A 200 200 0 1 1 -200 0 L -50 0 A 50 50 0 0 1 0 -50 Z')
+  })
+
+  it('[GR-43] rounds every number to 2 places', () => {
     expect(framePath({ shape: 'circle', centre: origin, radius: 1 / 3 })).toBe(
       'M -0.33 0 A 0.33 0.33 0 1 0 0.33 0 A 0.33 0.33 0 1 0 -0.33 0 Z',
+    )
+    // 2 / 3 rounds up. A value that rounds to zero is written as `0`, with no sign and no places.
+    expect(framePath({ shape: 'empty', centre: { x: 2 / 3, y: -0.001 }, width: 0, height: 0 })).toContain('0.67 0')
+    expect(framePath({ shape: 'empty', centre: { x: 2 / 3, y: -0.001 }, width: 0, height: 0 })).not.toContain('-0')
+    expect(framePath({ shape: 'circle', centre: origin, radius: 100.004 })).toBe(
+      'M -100 0 A 100 100 0 1 0 100 0 A 100 100 0 1 0 -100 0 Z',
     )
   })
 })

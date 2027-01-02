@@ -6,7 +6,7 @@ const WHOLE_CIRCLE_SLACK = 1e-9
 
 /** A number for a path: at most 2 places, and never "-0". */
 function num(value: number): string {
-  return String(Number(value.toFixed(2)) + 0)
+  return String(Number(value.toFixed(2)))
 }
 
 function at(centre: Point, radius: number, angle: number): string {

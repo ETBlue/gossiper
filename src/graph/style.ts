@@ -110,6 +110,10 @@ const tagHeight = (element: Element): number => {
   return shape?.shape === 'empty' && shape.height !== undefined ? shape.height : 22
 }
 
+/** True for a frame that is drawn as a box: it holds no node. */
+const isBox = (element: Element): boolean =>
+  (element.data('shape') as { shape: string } | undefined)?.shape === 'empty'
+
 /** The stylesheet of the map. */
 export const stylesheet: StyleRule[] = [
   {
@@ -147,25 +151,26 @@ export const stylesheet: StyleRule[] = [
       'font-size': 12,
       color: FRAME_COLOR,
       'background-color': PAPER,
-      'border-width': 1,
+      // A frame of the shape `empty`: the node has the size of the box, and the frame
+      // layer draws the box. So the node itself has no fill and no border. The shape
+      // decides this, not a class.
+      'background-opacity': (element) => (isBox(element) ? 0 : 1),
+      'border-width': (element) => (isBox(element) ? 0 : 1),
       'border-color': FRAME_COLOR,
     },
   },
-  // An empty frame: the node has the size of the box, and the frame layer draws the box.
-  {
-    selector: 'node.frame.bare, node.frame.empty',
-    style: { 'background-opacity': 0, 'border-width': 0 },
-  },
   { selector: 'node.anchor', style: { 'border-width': 4 } },
-  { selector: 'node.frame.anchor', style: { 'border-width': 2.5, 'font-weight': 'bold' } },
-  { selector: 'node.frame.bare.anchor, node.frame.empty.anchor', style: { 'border-width': 0 } },
+  {
+    selector: 'node.frame.anchor',
+    style: { 'border-width': (element) => (isBox(element) ? 0 : 2.5), 'font-weight': 'bold' },
+  },
   { selector: 'node.selected', style: { 'border-color': SELECTED_COLOR, 'border-width': 4 } },
   {
     selector: 'edge',
     style: {
       // Several lines between the same two nodes fan out. One line is straight.
       'curve-style': 'bezier',
-      'control-point-step-size': 34,
+      'control-point-step-size': 48,
       width: (element) => {
         const parts = partsOf(element)
         const onlyMembership = parts.length === 1 && parts[0]?.kind === 'membership'
@@ -174,12 +179,14 @@ export const stylesheet: StyleRule[] = [
       label: 'data(label)',
       color: TEXT,
       'font-size': 11,
-      'text-rotation': 'autorotate',
-      // The label sits beside the line. On the line it would hide a coloured part.
-      'text-margin-y': -12,
+      // The label is level, on a solid background, so it reads the same on every line.
+      // It sits just above the middle of the line. On the line it would hide a coloured part.
+      'text-rotation': 'none',
+      'text-margin-y': -11,
       'text-background-color': PAPER,
-      'text-background-opacity': 0.6,
-      'text-background-padding': 1,
+      'text-background-opacity': 1,
+      'text-background-padding': 2,
+      'text-background-shape': 'roundrectangle',
       'line-fill': (element) => look(element).fill,
       'line-color': (element) => {
         const found = look(element)
@@ -199,6 +206,15 @@ export const stylesheet: StyleRule[] = [
       'target-arrow-shape': 'none',
       'source-arrow-shape': 'none',
       'arrow-scale': 1.1,
+    },
+  },
+  // A line that would pass through a third node is a curve with one control point.
+  {
+    selector: 'edge.bend',
+    style: {
+      'curve-style': 'unbundled-bezier',
+      'control-point-distances': (element) => Number(element.data('bend') ?? 0),
+      'control-point-weights': 0.5,
     },
   },
   { selector: 'edge.arrow-to', style: { 'target-arrow-shape': 'triangle' } },

@@ -57,6 +57,12 @@ export type EdgeData = {
   kind?: ClaimKind
   /** Multiple mode only: the number of claims on the line. */
   count?: number
+  /**
+   * Only with the class `bend`. The line is a curve with one control point. The point is
+   * this far from the middle of the straight line, at a right angle to it. A positive
+   * value is on the side that is clockwise from the direction source to target.
+   */
+  bend?: number
 }
 
 export type GraphElement =
@@ -77,6 +83,19 @@ const MAX_NODE_SIZE = 70
 const MIN_LINE_WIDTH = 1.5
 const MAX_LINE_WIDTH = 8
 const GROUP_PREFIX = 'group:'
+/**
+ * The bends to try for a line that passes through a third node, in this order. The
+ * first one that keeps the line clear of every third node is used.
+ */
+export const BEND_STEPS = [60, -60, 120, -120, 180, -180, 240, -240]
+/** A line is clear of a node when it stays this far from the edge of the node. */
+const LINE_CLEARANCE = 4
+/** The distance between two lines of the same pair, as control point distances. The same as in the stylesheet. */
+const FAN_STEP = 48
+/** Half the height of the name tag of a frame. */
+const TAG_REACH = 11
+/** The number of straight pieces that stand for a curve in the check. */
+const CURVE_PIECES = 24
 
 /** Plain string order. It does not depend on the locale of the machine. */
 function compareText(a: string, b: string): number {
@@ -100,6 +119,52 @@ export function sortClaims<T extends VisibleClaim>(claims: T[]): T[] {
       (a.kind === 'relationship' ? relationshipRank(a) - relationshipRank(b) : 0) ||
       compareText(a.id, b.id),
   )
+}
+
+/** The distance from the point `p` to the straight piece from `a` to `b`. */
+function distanceToPiece(p: Point, a: Point, b: Point): number {
+  const dx = b.x - a.x
+  const dy = b.y - a.y
+  const lengthSquared = dx * dx + dy * dy
+  const along = lengthSquared === 0 ? 0 : ((p.x - a.x) * dx + (p.y - a.y) * dy) / lengthSquared
+  const t = Math.max(0, Math.min(1, along))
+  return Math.hypot(p.x - (a.x + t * dx), p.y - (a.y + t * dy))
+}
+
+/** A thing that a line must not pass through: a point and how far the thing reaches from it. */
+type Obstacle = { id: string; at: Point; reach: number }
+
+/**
+ * How far a line stays from the edge of the nearest obstacle. The line goes from `from`
+ * to `to` and is a curve with one control point, `bend` from the middle of the straight
+ * line. With the bend 0 it is straight. A negative result: the line passes through an obstacle.
+ */
+function clearanceOf(from: Point, to: Point, bend: number, obstacles: Obstacle[]): number {
+  const length = Math.hypot(to.x - from.x, to.y - from.y)
+  if (length === 0) return Infinity
+  const control = {
+    x: (from.x + to.x) / 2 - ((to.y - from.y) / length) * bend,
+    y: (from.y + to.y) / 2 + ((to.x - from.x) / length) * bend,
+  }
+  const pieces = bend === 0 ? 1 : CURVE_PIECES
+  const points: Point[] = []
+  for (let i = 0; i <= pieces; i += 1) {
+    const t = i / pieces
+    const a = (1 - t) * (1 - t)
+    const b = 2 * t * (1 - t)
+    const c = t * t
+    points.push({ x: a * from.x + b * control.x + c * to.x, y: a * from.y + b * control.y + c * to.y })
+  }
+  let clearance = Infinity
+  for (const obstacle of obstacles) {
+    for (let i = 1; i < points.length; i += 1) {
+      const start = points[i - 1]
+      const end = points[i]
+      if (!start || !end) continue
+      clearance = Math.min(clearance, distanceToPiece(obstacle.at, start, end) - obstacle.reach)
+    }
+  }
+  return clearance
 }
 
 /** A claim that has two ends. */
@@ -280,6 +345,52 @@ export function buildElements(input: GraphInput): GraphElement[] {
     })
   }
   edges.sort((a, b) => compareText(a.data.id, b.data.id))
+
+  // ---- A line that would pass through a third node becomes a curve. ----
+
+  const obstacles: Obstacle[] = []
+  for (const element of [...frames, ...others]) {
+    if (element.group !== 'nodes' || !element.position) continue
+    const shape = element.data.shape
+    const reach =
+      shape === undefined
+        ? element.data.size / 2
+        : shape.shape === 'empty'
+          ? Math.min(shape.width, shape.height) / 2
+          : TAG_REACH
+    obstacles.push({ id: element.data.id, at: element.position, reach })
+  }
+  const places = new Map(obstacles.map((obstacle) => [obstacle.id, obstacle.at]))
+  /** The two node keys of a pair -> the lines of that pair, in id order. */
+  const byPair = new Map<string, (GraphElement & { group: 'edges' })[]>()
+  for (const edge of edges) {
+    if (edge.group !== 'edges') continue
+    const pair = `${edge.data.source}|${edge.data.target}`
+    byPair.set(pair, [...(byPair.get(pair) ?? []), edge])
+  }
+  for (const lines of byPair.values()) {
+    const first = lines[0]
+    if (!first) continue
+    const from = places.get(first.data.source)
+    const to = places.get(first.data.target)
+    if (!from || !to) continue
+    const thirds = obstacles.filter(
+      (obstacle) => obstacle.id !== first.data.source && obstacle.id !== first.data.target,
+    )
+    // Several lines of one pair fan out round the straight line, `FAN_STEP` apart.
+    const fan = lines.map((_, i) => (i - (lines.length - 1) / 2) * FAN_STEP)
+    const clear = (base: number) =>
+      Math.min(...fan.map((offset) => clearanceOf(from, to, base + offset, thirds)))
+    if (clear(0) >= LINE_CLEARANCE) continue
+    // The first bend that is clear. When none is clear: the one that is furthest from a node.
+    const base =
+      BEND_STEPS.find((step) => clear(step) >= LINE_CLEARANCE) ??
+      BEND_STEPS.reduce((best, step) => (clear(step) > clear(best) ? step : best))
+    lines.forEach((line, i) => {
+      line.data.bend = base + (fan[i] ?? 0)
+      line.classes = [line.classes, 'bend'].filter(Boolean).join(' ')
+    })
+  }
 
   return [...frames, ...others, ...edges]
 }

@@ -6,12 +6,14 @@ import type { Snapshot } from '../model/snapshot'
 import { importance, interactionStrength } from '../view/computed'
 import { computeLayout } from '../view/computeLayout'
 import { computeLevels, type Anchor } from '../view/computeLevels'
-import { selectVisible } from '../view/selectVisible'
-import { fortyNodes, readDevView, type DevView } from './devView'
+import { selectVisible, type Visible } from '../view/selectVisible'
+import type { DevView } from './devView'
 
 const DEFAULT_UNIVERSE = 'test-universe'
 
 type Loaded = { snapshot?: Snapshot; error?: string }
+/** The settings from the address, and the hand-made map when the address asks for one. */
+type Dev = { view: DevView; demo?: Visible }
 
 /**
  * The map of one universe, with fixed settings: the default version with no limit, the
@@ -23,10 +25,23 @@ export default function App() {
   const universeId = new URLSearchParams(window.location.search).get('u') ?? DEFAULT_UNIVERSE
   const [loaded, setLoaded] = useState<Loaded>({})
   const [selected, setSelected] = useState<string | undefined>()
-  const dev = useMemo<DevView>(
-    () => (import.meta.env.DEV ? readDevView(window.location.search) : {}),
-    [],
-  )
+  // The development settings are loaded only by the development server. The built app
+  // does not hold `devView.ts`.
+  const [devState, setDevState] = useState<Dev | undefined>(import.meta.env.DEV ? undefined : { view: {} })
+
+  useEffect(() => {
+    if (import.meta.env.DEV) {
+      let current = true
+      void import('./devView').then((tools) => {
+        const view = tools.readDevView(window.location.search)
+        if (current) setDevState({ view, ...(view.demo === 'forty' ? { demo: tools.fortyNodes() } : {}) })
+      })
+      return () => {
+        current = false
+      }
+    }
+    return undefined
+  }, [])
 
   useEffect(() => {
     let current = true
@@ -41,16 +56,14 @@ export default function App() {
 
   const { snapshot, error } = loaded
   const elements = useMemo(() => {
-    if (!snapshot) return []
+    if (!snapshot || !devState) return []
+    const { view: dev, demo } = devState
     const version = snapshot.versions.find((each) => each.isDefault) ?? snapshot.versions[0]
     if (!version) return []
-    const visible =
-      dev.demo === 'forty'
-        ? fortyNodes()
-        : selectVisible(snapshot, { versionId: version.id, limit: dev.limit ?? 'all' })
+    const visible = demo ?? selectVisible(snapshot, { versionId: version.id, limit: dev.limit ?? 'all' })
     const defaultAnchor: Anchor = {
       type: 'node',
-      ref: { type: 'entity', id: dev.demo === 'forty' ? 'a' : snapshot.defaultAnchor },
+      ref: { type: 'entity', id: demo ? 'a' : snapshot.defaultAnchor },
     }
     const anchor = dev.anchor ?? defaultAnchor
     const levels = computeLevels(visible, anchor, dev.depth ?? 2)
@@ -65,10 +78,10 @@ export default function App() {
       importance: importance(visible),
       selected: selected ?? dev.selected,
     })
-  }, [snapshot, dev, selected])
+  }, [snapshot, devState, selected])
 
   if (error !== undefined) return <p className="app-message" role="alert">{error}</p>
-  if (!snapshot) return <p className="app-message">載入中…</p>
+  if (!snapshot || !devState) return <p className="app-message">載入中…</p>
   return (
     <GraphCanvas
       elements={elements}

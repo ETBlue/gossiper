@@ -183,7 +183,7 @@ src/
   ui/
     App.tsx, TopBar.tsx, SpoilerNotice.tsx, Panel.tsx, NodePanel.tsx, LinePanel.tsx, GroupPanel.tsx
     ClaimRow.tsx, strings.ts, app.css
-    devView.ts                     settings from the address, for the development server only, until Task 15
+    devView.ts                     settings from the address, for the development server only, until Task 15. Not in the built app.
   loadSnapshot.ts
   main.tsx
 ```
@@ -1325,13 +1325,21 @@ export const MIN_NODE_GAP = 90
 export const PAIR_GAP = 270
 /** Space between the nodes of a frame and its inner and outer edge. */
 export const FRAME_PAD = 50
-/** Extra space for every level of frames that is nested in a frame, for at most 3 levels. */
-export const FRAME_PAD_STEP = 12
-/** Space between the side of a band and the side of its sector, measured on the outer edge. */
-export const FRAME_SIDE_GAP = 5
-/** How far outside the outer edge the name of a frame sits. */
-export const FRAME_NAME_GAP = 12
-export const EMPTY_FRAME_SIZE = { width: 80, height: 50 }
+/** Extra space for every level of frames that is nested in a frame, for at most 2 levels. */
+export const FRAME_PAD_STEP = 18
+/** The room a frame keeps free on each side of its sector, as a share of one place. */
+export const FRAME_SIDE_SHARE = 0.2
+/** How far each side of a band is moved into its sector, as a share of one place. */
+export const FRAME_BAND_INSET = 0.05
+/** The largest width of one place in a frame, on its lowest ring at the smallest radius of that ring. */
+export const MAX_PLACE = 120
+/** Extra room on each side of a slot of an anchor frame, for every level of nested frames, for at most 3 levels. */
+export const SLOT_SIDE_STEP = 10
+/** A frame nested in an anchor frame has no hole when the hole would be smaller than this radius. */
+export const FRAME_HOLE_MIN = 30
+/** How far outside the outer edge the middle of the name of a frame sits. */
+export const FRAME_NAME_GAP = 16
+export const EMPTY_FRAME_SIZE = { width: 76, height: 48 }
 export const EMPTY_ANCHOR_FRAME_SIZE = { width: 240, height: 140 }
 
 export function computeLayout(
@@ -1386,19 +1394,26 @@ Rules (design 4.2 and 4.3):
    frame inside it. A nested frame that holds a node is not a slot: its nodes are.
    Sort the slots by frame path, compared id by id (rule 7), then by node key. So the nodes of one nested
    frame are next to each other.
-   A group anchor with n slots: the slots are on a circle of radius `45 / sin(π / n)`
-   for n ≥ 2, first slot at angle `-π/2`, going clockwise. With 1 slot: it is at
+   A group anchor with n slots: the slots are on a circle of radius
+   `(45 + side) / sin(π / n)` for n ≥ 2, first slot at angle `-π/2`, going clockwise.
+   `side` is `SLOT_SIDE_STEP` × the number of levels of frames that hold a node and are
+   nested in the anchor frame, counted as at most 3. With no nested frame it is 0. The
+   side of a nested frame uses this room (rule 10), so a node stays clear of the side of
+   its own frame and of the frame next to it. With 1 slot: it is at
    `(0, 0)`. With 0 slots: nothing is placed at the centre, and `frames` has the group
-   id with an empty list. The empty anchor frame is drawn at `(0, 0)` (Task 13).
+   id with an empty list. The empty anchor frame is drawn at `(0, 0)` (Task 13). It is a
+   box of 240 × 140, so it reaches 138.92 from its centre: half of its diagonal. Rule 8
+   counts that (`LY-30`).
    `anchorCentres` holds the group id with `(0, 0)`.
    The direct members are level 1, and the nodes of a nested frame are level 2 or more.
-   They all sit at the centre, inside the anchor frame. The radius depends only on n, so
-   the same input gives the same size.
+   They all sit at the centre, inside the anchor frame. The radius depends only on n
+   and on the nested frames, so the same input gives the same size.
 
    **An empty frame that is not an anchor group** has a position in `positions`, under
    its node key. It takes one place, like a node: on the ring of its level, or as a slot
-   of the anchor frame that it is inside. It is drawn with a fixed size of 80 × 50
-   (Task 14), which fits in one place of `MIN_NODE_GAP`.
+   of the anchor frame that it is inside. It is drawn with a fixed size of 76 × 48
+   (Task 14). Half of its diagonal is 44.9, so it fits in one place of `MIN_NODE_GAP`
+   however the place is turned. A box of 80 × 50 does not: half of its diagonal is 47.2.
 
    **A pair with at least one group.** Call the two ends "first" and "second" by node
    key order, as in the pair key. The first is on the left.
@@ -1406,7 +1421,8 @@ Rules (design 4.2 and 4.3):
    | Step | Rule |
    |---|---|
    | Slots of each end | An entity end has one slot: itself. A group end has its slots by the rule above. A node that is a member of both groups is held by the first group, so it is a slot of that group only. The other end of the pair is never a slot: the two ends sit side by side, also when one is a member of the other (`GR-32`). |
-   | Radius of each end | By its number of slots: `45 / sin(π / n)` for n ≥ 2, and 0 for n of 0 or 1. Call them `r1` and `r2`. |
+   | Radius of each end | By its number of slots: `(45 + side) / sin(π / n)` for n ≥ 2, and 0 for n of 0 or 1. Call them `r1` and `r2`. |
+   | Reach of each end | How far the end reaches from its centre: its radius, or 138.92 for a group end with 0 slots (the empty box). Call them `e1` and `e2`. |
    | Centres | The distance between the two centres is `d = r1 + r2 + PAIR_GAP`. The first centre is `(-d / 2, 0)`. The second is `(d / 2, 0)`. |
    | Slots | Around the centre of their end, by the group anchor rule above: one slot at the centre, or n slots on the circle, first at angle `-π/2`. |
    | `frames` | Each group end is a key, with its list. The list can be empty. |
@@ -1426,13 +1442,22 @@ Rules (design 4.2 and 4.3):
    | Step | Rule |
    |---|---|
    | Weight of the direct nodes | The largest number of the frame's direct ring nodes on any one ring. 0 when it has none. |
-   | Weight of a frame | The weight of its direct nodes, plus the weight of every nested frame that has a sector. |
+   | Weight of a frame | The weight of its direct nodes, plus the weight of every nested frame that has a sector, plus `2 × FRAME_SIDE_SHARE` (0.4): the room on its two sides. |
    | The whole circle | It is shared by the outermost frames, sorted by frame id, and then the ring nodes that have no frame (`""`), last. Each gets a share in proportion to its weight. The weight of `""` is the largest number of its nodes on any one ring. The first sector starts at `-π/2` and sectors go clockwise. |
-   | Inside a frame | Its sector is shared in the same way, in this order: first the part for its direct nodes, then the nested frames, sorted by frame id. |
+   | The width of an outermost frame | A place is the angle of weight 1. In an outermost frame a place is at most `MAX_PLACE` (120) wide on the lowest ring that has a node of the frame, measured at the smallest radius that ring can have: the centre radius plus `level × RING_GAP`. As an angle that is `2 × asin(60 / radius)`. When the share of the frame gives more, the frame takes only `weight` places and sits in the middle of its share. The rest of the share stays empty. The nodes with no frame keep their whole share. |
+   | Inside a frame | Its sector is shared in the same way, in this order: the room on its first side, the part for its direct nodes, the nested frames, sorted by frame id, and the room on its other side. |
 
    So a nested frame has a part of the sector of its parent, and the direct members of
    the parent sit in the rest. A direct member is never between two nodes of a nested
    frame, on any ring (issue #9).
+
+   Why the width has a cap: without it a frame with 2 nodes beside one other sector
+   covers half the map. Why the cap uses the smallest radius of the ring, not its real
+   radius: the real radius depends on how crowded the other sectors are (rule 8). With
+   the smallest radius, the angle of a node changes only when a weight, the centre
+   radius or the lowest level of its frame changes. Why the left-over share stays
+   empty: giving it to the other sectors would move every node on the map when one
+   frame gets a node.
 7. **Rings.** A ring node at level L sits on ring L. Inside its sector, the nodes of one
    ring are sorted by frame path, then by node key, and spread evenly. The frame path of a
    node is the list of the ids of the frames that hold it, from the outermost to the
@@ -1452,15 +1477,17 @@ Rules (design 4.2 and 4.3):
    ends: for a place of angle t that is `2 × radius × sin(t / 2)`. Raise the radius until
    this holds. A place of half the circle or more needs no larger ring. So two
    neighbours are never closer than `MIN_NODE_GAP`, and every node is at least 45 from
-   each side of its part of the sector. That is what keeps a band clear of the nodes
-   next to it (rule 10). The cost: one node of a frame on an inner ring can push that
+   each side of its part of the sector. A node in a frame is also 0.2 of a place, 18 or
+   more, further from the side of the sector of its frame. That is what keeps a band
+   clear of the nodes next to it, and a node clear of the sides of its own band (rule 10). The cost: one node of a frame on an inner ring can push that
    ring far out, when an outer ring is crowded (`LY-29`). A ring is never less
    than `RING_GAP` beyond the ring before it. Ring 1 is at least the centre radius plus
    `RING_GAP`. The centre radius is 0 for one node, 45 for a pair of two nodes at
-   `(-45, 0)` and `(45, 0)`, 0 for a group anchor frame with 0 or 1 slot, and the
+   `(-45, 0)` and `(45, 0)`, 0 for a group anchor frame with 1 slot, 138.92 for a
+   group anchor frame with 0 slots (the empty box of rule 4), and the
    circle radius of rule 4 for a group anchor frame with 2 or more slots. For a pair with
-   at least one group in the framed view it is `d / 2 + max(r1, r2)`: the radius of the
-   smallest circle around `(0, 0)` that holds both circles. So a large anchor group
+   at least one group in the framed view it is `d / 2 + max(e1, e2)`: the radius of the
+   smallest circle around `(0, 0)` that holds both ends, with the reach of rule 4. So a large anchor group
    pushes ring 1 outward. A ring with no ring node still has an entry in `rings`.
 9. **No random part.** The same input gives the same output. In this plan the inputs of
    the whole map are: anchor, depth, group by, version, the reader's limit and line mode.
@@ -1469,33 +1496,44 @@ Rules (design 4.2 and 4.3):
     needs no other computation. "Height" of a frame means: the number of levels of
     frames that hold a node and are nested in it (0 when it has none). "Depth" means:
     the number of frames around it. `pad` is `FRAME_PAD + FRAME_PAD_STEP × height`, with
-    the height counted as at most 3. So `pad` is 50, 62, 74 or 86.
+    the height counted as at most 2. So `pad` is 50, 68 or 86, and the outlines of a
+    frame and of a frame nested in it are 18 apart.
 
     | Frame | Shape |
     |---|---|
-    | A frame with a sector (rule 6) | `band` around `(0, 0)`. `inner` is the radius of the lowest ring that has one of its nodes, minus `pad`. `outer` is the radius of the highest such ring, plus `pad`. `start` and `end` are the two sides of its sector, each moved inward by the angle `FRAME_SIDE_GAP × (depth + 1) / outer`, with `depth + 1` counted as at most 6. A sector of the whole circle is not moved inward: the band is the whole ring. |
+    | A frame with a sector (rule 6) | `band` around `(0, 0)`. `inner` is the radius of the lowest ring that has one of its nodes, minus `pad`. `outer` is the radius of the highest such ring, plus `pad`. `start` and `end` are the two sides of its sector, each moved inward by `FRAME_BAND_INSET` (0.05) of one place of that frame. A sector of the whole circle is not moved inward: the band is the whole ring. |
     | The same, when the frame holds the single anchor entity | The same band, with `hub` and `inner` both set to `pad`. The frame also covers the circle of that radius around the anchor, and the band starts at that circle. So the anchor is inside the frame. |
     | A frame that holds the single anchor entity and no ring node | `circle` around `(0, 0)` with the radius `pad`. |
     | An anchor frame with 1 or more slots | `circle` around its centre (rule 4). The radius is the slot radius plus `pad`. |
-    | A frame nested in an anchor frame, with 1 or more slots | `band` around the centre of the anchor frame: a piece of the slot ring. With n slots, each slot has the angle `2π / n`, with the slot in the middle. The band covers the slots of the frame, which are next to each other. `inner` is the slot radius minus `pad`, and never less than 0. `outer` is the slot radius plus `pad`. The sides are moved inward as for a band on the rings. |
-    | An empty frame that is not an anchor group | `empty`: 80 × 50 around its position. |
+    | A frame nested in an anchor frame, with 1 or more slots | `band` around the centre of the anchor frame: a piece of the slot ring. With n slots, each slot has the angle `2π / n`, with the slot in the middle. The band covers the slots of the frame, which are next to each other. `outer` is the slot radius plus `pad`. `inner` is the slot radius minus `pad`. When that is under `FRAME_HOLE_MIN` (30) it is 0: a tiny hole reads as a mistake. Each side is moved inward by `SLOT_SIDE_STEP × depth`, measured along the slot ring, with the depth counted as at most 3. |
+    | An empty frame that is not an anchor group | `empty`: 76 × 48 around its position. |
     | An anchor frame with 0 slots | `empty`: 240 × 140 around its centre. |
 
     Why this is safe:
 
     | Claim | Reason |
     |---|---|
-    | A nested band lies inside the band of its parent | Its sector is a part of the sector of its parent. Its `pad` is smaller, and its sides are moved inward by a larger angle, because its depth is larger and its `outer` is not larger. |
-    | Two bands that are not nested never overlap | Their sectors do not overlap, and each is moved inward on both sides. |
+    | A nested band lies inside the band of its parent | Its sector is a part of the sector of its parent, 0.2 of a place inside it on each side. Its `pad` is 18 smaller, up to 2 levels. |
+    | Two bands that are not nested never overlap | Their sectors do not overlap, and each band is moved inward on both sides. |
     | A band never reaches a node that is not inside it | Every node in the sector of a frame is inside that frame. A node outside it is at least 45 from the side of the sector (rule 8), and the largest node is 35 from its centre to its edge. |
-    | A band never reaches the centre | `pad` is at most 86. Ring 1 is at least `RING_GAP` beyond the centre radius, so a band starts at least 94 beyond it. An anchor circle ends at most 86 beyond it. |
+    | A node does not cross the side of its own band | The node is at least 45 + 18 = 63 from the side of the sector of its frame: half a place, and 0.2 of a place of room (rule 8). The band is 0.05 of a place, 4.5 or more, inside the sector. The largest node reaches 35. |
+    | A band never reaches the centre | `pad` is at most 86. Ring 1 is at least `RING_GAP` beyond the centre radius, so a band starts at least 94 beyond it. An anchor circle ends at most 86 beyond its slot radius. An empty anchor frame counts with half of its diagonal, 138.92 (rule 4), so its corners are inside the centre radius. |
+    | An empty box never pokes out of the band or the slot that holds it | Half of its diagonal is 44.9, and its place is at least 90 wide, so it fits however the place is turned. The `pad` is at least 50. |
+
+    Limits. After 2 levels the pad stops growing, and after 3 levels the room of a slot
+    stops growing. So four or more frames, each inside the next, share an inner and an
+    outer edge, or a side in an anchor frame. They never cross.
 
     **The point of a frame** (`ports`): where a line to the frame ends, and where its
-    name sits. One rule for each shape. A band: the middle angle, `FRAME_NAME_GAP`
-    outside the outer edge. A circle: `FRAME_NAME_GAP` above its top. An empty frame: its
-    centre. The name so touches the outer edge from outside, and does not cover the
-    names of the nodes inside. A line from a frame to a frame inside it joins two
-    different points, so it is a plain line.
+    name sits. An empty frame: its centre. A band or a circle: `FRAME_NAME_GAP` outside
+    its outer edge, at one of these places, in this order. A band: the middle, 1/4, 3/4,
+    1/10 and 9/10 of its angle range. A circle: the top, the bottom, the right, the left.
+    The frames choose in this order: the innermost first, then by frame id. A frame takes
+    the first place that is 70 or more from every name that is already placed. When no
+    place is clear it takes the one that is furthest from them. So the names of a frame
+    and of a frame nested in it are never at the same place (`GR-46`). The name touches
+    the outer edge from outside, and does not cover the names of the nodes inside. A line
+    from a frame to a frame inside it joins two different points, so it is a plain line.
 
 What can change a node's direction (design 4.3): a change of anchor, depth, group by,
 version or the reader's limit. In this plan there is no playhead, so `visible` is already
@@ -1528,7 +1566,7 @@ the chosen kind (design 4.2).
   | `LY-25` | Test universe, pair anchor `shop`, `guild`, depth 1, `groupBy: 'temple'`. This is a framed view, and no temple is on the map. | The pair key is `group:guild\|group:shop`, so `guild` is on the left. `r1` and `r2` are 45, and `d` is 360. `anchorCentres`: `guild` `(-180, 0)`, `shop` `(180, 0)`. Positions: `ji` `(-180, -45)`, `wu` `(-180, 45)`, `geng` `(180, -45)`, `yi` `(180, 45)`. `frames`: `guild` holds `entity:ji` and `entity:wu`, `shop` holds `entity:geng` and `entity:yi`. `rings.get(1)` is 405 (180 + 45 + `RING_GAP`). No node is on ring 1: the four level 1 nodes are inside the two frames. |
   | `LY-25` | The same, depth 2 | `rings.get(2)` is 585 (405 + `RING_GAP`). 6 nodes are on ring 2: `jia`, `bing`, `ding`, `mask`, and the plain nodes `group:house-a` and `group:house-b`. |
   | `LY-25` | The same as the first row, limit 1 | `shop` has 3 members here (`bing`, `geng`, `yi`), because the reader has not learned that `bing` left. `r2` is about 51.96 and `d` is about 366.96. `anchorCentres`: `guild` at about `(-183.48, 0)`, `shop` at about `(183.48, 0)`, within 0.01. The centres differ from the first row only because the reader's limit changed a list. |
-  | `LY-25` | Test universe, limit 0, pair anchor `shop`, `temple` (no member yet), depth 1, `groupBy: 'family'` | `shop` is first. `r1` is 45, `r2` is 0, `d` is 315. `anchorCentres`: `shop` `(-157.5, 0)`, `temple` `(157.5, 0)`. `bing` `(-157.5, -45)`, `yi` `(-157.5, 45)`. `frames`: `shop` holds `entity:bing` and `entity:yi`, `temple` holds nothing. `rings.get(1)` is 382.5 (157.5 + 45 + `RING_GAP`). `group:guild` is the only node on ring 1: it is level 1 through `claim-group-group`, and it is a plain node. |
+  | `LY-25` | Test universe, limit 0, pair anchor `shop`, `temple` (no member yet), depth 1, `groupBy: 'family'` | `shop` is first. `r1` is 45, `r2` is 0, `d` is 315. `anchorCentres`: `shop` `(-157.5, 0)`, `temple` `(157.5, 0)`. `bing` `(-157.5, -45)`, `yi` `(-157.5, 45)`. `frames`: `shop` holds `entity:bing` and `entity:yi`, `temple` holds nothing. `rings.get(1)` is about 476.42: 157.5, plus 138.92 for the empty box of `temple`, plus `RING_GAP`. `group:guild` is the only node on ring 1: it is level 1 through `claim-group-group`, and it is a plain node. |
   | `LY-25` | Hand-made: groups `g1` (members `a`, `b`) and `g2` (members `b`, `c`), pair anchor `g1`, `g2`, `groupBy: 'family'` | `b` has one position, in the circle of `g1`. `frames`: `g1` holds `entity:a` and `entity:b`, `g2` holds `entity:c`. `a` `(-157.5, -45)`, `b` `(-157.5, 45)`, `c` `(157.5, 0)`. |
   | `LY-25` | Hand-made: entity `e` and group `g` (members `m1`, `m2`), pair anchor `e`, `g`, `groupBy: 'family'` | The pair key is `entity:e\|group:g`, so `e` is on the left. `e` `(-157.5, 0)`, `m1` `(157.5, -45)`, `m2` `(157.5, 45)`. `anchorCentres` has only `g`, at `(157.5, 0)`. The same positions when `e` is a member of `g` too: `e` is an end of the pair, so `g` does not hold it. |
   | `LY-09` | Hand-made: a group anchor with 3 members, `groupBy: 'family'` | The three are at the same distance from the centre, and at least `MIN_NODE_GAP - 0.001` apart |
@@ -1539,34 +1577,44 @@ the chosen kind (design 4.2).
   | `LY-11` | The same, but both memberships are learned at step 0 | `membership` of `a` is `['fam-1', 'fam-2']` (lower group id first). `frames.get('fam-1')` holds `entity:a`. `fam-2` is an empty frame with a position on ring 1. |
   | `GR-23` | Test universe, anchor `jia`, depth `'all'`, `groupBy: 'company'` | `frames` has 2 keys. `guild` holds `entity:ji`, `entity:wu` and `group:shop`. `shop` holds `entity:geng` and `entity:yi`. So the frame of `shop` is nested in the frame of `guild`. 12 positions: 9 entities, and `group:house-a`, `group:house-b` and `group:temple` as plain nodes. No position for `group:shop` or `group:guild`. On ring 1, `ji` and `yi` are next to each other: both have the top frame `guild`. |
   | `GR-23` | The same, limit 0 | `shop` is not nested: the reader has not learned `member-shop-guild`. `guild` holds `entity:ji` and `entity:wu` only. `shop` holds `entity:bing` and `entity:yi`. |
-  | `GR-26` | Test universe, anchor group `guild`, depth 2, `groupBy: 'company'` | `frames`: `guild` holds `entity:ji`, `entity:wu` and `group:shop`. `shop` holds `entity:geng` and `entity:yi`. The anchor frame has 4 slots, on a circle of radius `45 / sin(π / 4)`, about 63.64: `ji` `(0, -63.64)`, `wu` `(63.64, 0)`, `geng` `(0, 63.64)`, `yi` `(-63.64, 0)`, within 0.01. The slots of `shop` come after the direct members, because the frame path `guild`, `shop` sorts after the path `guild`, which is its start. `anchorCentres` has `guild` at `(0, 0)`. `rings.get(1)` is about 243.64 and `rings.get(2)` about 423.64. No node is on ring 1. 4 nodes are on ring 2: `jia`, `mask`, `ding` and `group:house-b`. 8 positions. |
+  | `GR-26` | Test universe, anchor group `guild`, depth 2, `groupBy: 'company'` | `frames`: `guild` holds `entity:ji`, `entity:wu` and `group:shop`. `shop` holds `entity:geng` and `entity:yi`. The anchor frame has 4 slots. One level of frames is nested in it, so the radius is `55 / sin(π / 4)`, about 77.78: `ji` `(0, -77.78)`, `wu` `(77.78, 0)`, `geng` `(0, 77.78)`, `yi` `(-77.78, 0)`, within 0.01. The slots of `shop` come after the direct members, because the frame path `guild`, `shop` sorts after the path `guild`, which is its start. `anchorCentres` has `guild` at `(0, 0)`. `rings.get(1)` is about 257.78 and `rings.get(2)` about 437.78. No node is on ring 1. 4 nodes are on ring 2: `jia`, `mask`, `ding` and `group:house-b`. 8 positions. |
   | `GR-33` | The same, depth 1 | `yi` and `geng` are level 2, so they are not on the map. `shop` is an empty frame nested in the anchor frame: `frames.get('shop')` is an empty list, and `frames.get('guild')` holds `entity:ji`, `entity:wu` and `group:shop`. 3 slots on a circle of radius `45 / sin(π / 3)`, about 51.96: `ji` `(0, -51.96)`, `wu` `(45, 25.98)`, `group:shop` `(-45, 25.98)`, within 0.01. `rings.get(1)` is about 231.96. 3 positions. |
-  | `GR-35` | Hand-made: families `t`, `a`, `a-b` and `c`. `a` and `a-b` are members of `t`. `c` is a member of `a`. `x1` is in `a`, `x2` is in `a-b`, `x3` is in `c`. Entity `z` has one claim to each of `x1`, `x2` and `x3`. Anchor `z`, depth `'all'`, `groupBy: 'family'`. | Three levels of frames. `frames`: `t` holds `group:a` and `group:a-b`. `a` holds `entity:x1` and `group:c`. `a-b` holds `entity:x2`. `c` holds `entity:x3`. The frame paths are `t`, `a` for `x1`, `t`, `a`, `c` for `x3`, and `t`, `a-b` for `x2`. So the order on ring 1 is `x1`, `x3`, `x2`: the two nodes inside `a` are next to each other. `x1` `(155.88, -90)`, `x3` `(0, 180)`, `x2` `(-155.88, -90)`, within 0.01. `z` `(0, 0)`. 4 positions. Joined strings would give `x1`, `x2`, `x3`. |
-  | `GR-25` | The `GR-35` data, with no `x3` and no claim to it. Anchor `z`, depth `'all'`, `groupBy: 'family'`. | An empty frame nested in a frame that is not the anchor. `c` is level 3 (`x1` 1, `a` 2, `c` 3) and holds no node. `frames.get('c')` is an empty list, and `frames.get('a')` holds `entity:x1` and `group:c`. `group:c` has a position on the ring of its level, in the sector of `a`: `(540, 0)`. `x1` `(180, 0)`, `x2` `(-180, 0)`. `rings.get(2)` is 360 and no node is on ring 2. 4 positions. The band of `a` goes from ring 1 (`x1`) to ring 3 (the empty frame). |
-  | `GR-26` | The `GR-35` data. Anchor group `t`, depth `'all'`, `groupBy: 'family'`. | A frame nested in a nested frame, inside the anchor frame. `frames` is the same as in the `GR-35` row. The anchor frame has 3 slots, in the order `x1`, `x3`, `x2`, on a circle of radius about 51.96: `x1` `(0, -51.96)`, `x3` `(45, 25.98)`, `x2` `(-45, 25.98)`, within 0.01. `x3` is level 3 and still sits at the centre. `rings.get(1)` is about 231.96, `rings.get(2)` about 411.96 and `rings.get(3)` about 591.96. `z` is level 3 and is the only ring node, at about `(0, 591.96)`. 4 positions. |
+  | `GR-35` | Hand-made: families `t`, `a`, `a-b` and `c`. `a` and `a-b` are members of `t`. `c` is a member of `a`. `x1` is in `a`, `x2` is in `a-b`, `x3` is in `c`. Entity `z` has one claim to each of `x1`, `x2` and `x3`. Anchor `z`, depth `'all'`, `groupBy: 'family'`. | Three levels of frames. `frames`: `t` holds `group:a` and `group:a-b`. `a` holds `entity:x1` and `group:c`. `a-b` holds `entity:x2`. `c` holds `entity:x3`. The frame paths are `t`, `a` for `x1`, `t`, `a`, `c` for `x3`, and `t`, `a-b` for `x2`. So the order on ring 1 is `x1`, `x3`, `x2`: the two nodes inside `a` are next to each other. `t` has the weight 4.6 and gets 4.6 places of 38.94 degrees, around the bottom. `x1` `(146.58, 104.47)`, `x3` `(24.39, 178.34)`, `x2` `(-146.58, 104.47)`, within 0.01. `z` `(0, 0)`. 4 positions. Joined strings would give `x1`, `x2`, `x3`. |
+  | `GR-25` | The `GR-35` data, with no `x3` and no claim to it. Anchor `z`, depth `'all'`, `groupBy: 'family'`. | An empty frame nested in a frame that is not the anchor. `c` is level 3 (`x1` 1, `a` 2, `c` 3) and holds no node. `frames.get('c')` is an empty list, and `frames.get('a')` holds `entity:x1` and `group:c`. `group:c` has a position on the ring of its level, in the sector of `a`: on ring 3 (540), 0.7 of a place (38.94 degrees) before the bottom. `x1` has the same direction on ring 1, and `x2` is 0.7 of a place after the bottom. `rings.get(2)` is 360 and no node is on ring 2. 4 positions. The band of `a` goes from ring 1 (`x1`) to ring 3 (the empty frame). |
+  | `GR-26` | The `GR-35` data. Anchor group `t`, depth `'all'`, `groupBy: 'family'`. | A frame nested in a nested frame, inside the anchor frame. `frames` is the same as in the `GR-35` row. The anchor frame has 3 slots, in the order `x1`, `x3`, `x2`, on a circle of radius `65 / sin(π / 3)`, about 75.06, because two levels of frames are nested in `t`: `x1` `(0, -75.06)`, `x3` `(65, 37.53)`, `x2` `(-65, 37.53)`, within 0.01. `x3` is level 3 and still sits at the centre. `rings.get(1)` is about 255.06, `rings.get(2)` about 435.06 and `rings.get(3)` about 615.06. `z` is level 3 and is the only ring node, at about `(0, 615.06)`. 4 positions. |
   | `GR-31` | Hand-made, the first `LY-08` data, depth 1, `groupBy: 'family'` | `levels` has `a` and the four entities. The two families are level 2, so they are not on the map. `frames` is empty. 5 positions. |
   | `GR-32` | Hand-made: entity `e` is in group `g`, with `m1` and `m2`. Pair anchor `e`, `g`, `groupBy: 'family'`. | `frames`: `g` holds `entity:m1` and `entity:m2`, and not `entity:e`. `e` is at `(-157.5, 0)`, beside the frame. The test universe has this case too: in the `LY-25` rows above, `shop` is part of `guild`, and `group:shop` is not in the list of `guild`. |
   | `GR-27` | Hand-made `Visible`: family `g1` is a member of family `g2`, and `g2` is a member of `g1`. Both claims have `ended: false`. `e1` is in `g1`, `e2` is in `g2`. Anchor `e1`, depth `'all'`, `groupBy: 'family'`. | No throw, and the call returns. `frames`: `g1` holds `entity:e1`. `g2` holds `entity:e2` and `group:g1`. `group:g2` is not in the list of `g1`. |
   | `GR-28` | Hand-made: duchy `d1`. Family `f1` is a member of `d1`. `b` is in `f1`, `c` is in `d1`. Anchor `a`, with a claim to `b` and a claim to `c`. Depth `'all'`, `groupBy: 'duchy'`. | `frames` has one key: `d1`, which holds `entity:c` and `group:f1`. 4 positions: `a`, `b`, `c` and `group:f1`. `b` is not in the list of `d1`. |
-  | `GR-36` | Hand-made, the first `LY-08` data, depth `'all'`, `groupBy: 'family'`: a frame on one ring only | `shapes.get('fam-1')` is a band around `(0, 0)`: `inner` 130, `outer` 230, `start` `-π/2 + 5/230`, `end` `π/2 - 5/230`, no `hub`. `ports.get('fam-1')` is `(242, 0)`. `shapes` and `ports` have the keys `fam-1` and `fam-2`. The band of `fam-1` ends before the band of `fam-2` starts. |
-  | `GR-36` | Hand-made: anchor `a` with claims to `b`, `c` and `d`. Only `b` is in `fam-1`. A frame with one node. | `b` is at `(155.88, -90)`. The band: 130 to 230, `start` `-π/2 + 5/230`, `end` `π/6 - 5/230`. Its point is `(209.58, -121)`. |
-  | `GR-36` | Hand-made: anchor `a` with claims to `b1` and `b2`, both in `fam-1`. A frame that takes the whole ring. | `start` is `-π/2` and `end - start` is `2π` exactly: no side gap. 130 to 230. Its point is `(0, 242)`. |
-  | `GR-36` | Hand-made: `b1`, `b2`, `b3` in `fam-1`, and `c` with no frame. A sector wider than 180 degrees. | One band from `-π/2 + 5/230` to `π - 5/230`. |
-  | `GR-36` | Test universe, `groupBy: 'none'`. Then every mix of `family`, `company`, `temple` with the anchors `jia`, group `guild` and the pair `shop`, `guild`. | No shape and no port in the individual view. In each framed view `shapes` has the keys of `frames`, each shape covers the centre of every node it holds, and it does not reach a node it does not hold (a circle of radius 35 around the node). |
-  | `GR-37` | The `GR-35` data, anchor `z`: nesting three deep | `t`: 106 to 254, the whole ring. `a`: 118 to 242, from `-π/2 + 10/242` to `5π/6 - 10/242`. `c`: 130 to 230, from `π/6 + 15/230` to `5π/6 - 15/230`. `a-b`: 130 to 230, from `5π/6 + 10/230` to `3π/2 - 10/230`. `c` is inside `a`, `a` and `a-b` are inside `t`, and `a` ends before `a-b` starts. |
-  | `GR-37` | Hand-made, issue #9: family `p` has the direct members `d1` and `d2`, and family `q` inside it has `n1` to `n6`. `z` has a claim to each of the 8. Anchor `z`. | `rings.get(1)` is 180. The band of `q` goes from `0 + 10/230` to `3π/2 - 10/230`. It is inside the band of `p`. No point within 35 of `d1` or `d2` is inside the band of `q`. All six `n` nodes are inside it. |
-  | `GR-37` | The same data, anchor group `p`, depth 2 | 8 slots on a circle of radius 117.59. `p` is a circle of radius 179.59. `q` is a band around `(0, 0)` from 67.59 to 167.59, from `-π/8 + 10/167.59` to `11π/8 - 10/167.59`. `d1` is at `(0, -117.59)` and `d2` at `(83.15, -83.15)`. No point within 35 of either is inside the band of `q`. |
-  | `GR-37` | The `GR-35` data, anchor group `t` | `t` is a circle of radius 125.96 (51.96 + 74). `a`: `inner` 0, `outer` 113.96, from `-5π/6 + 10/113.96` to `π/2 - 10/113.96`. `c`: 1.96 to 101.96, from `-π/6 + 15/101.96` to `π/2 - 15/101.96`. `c` is inside `a`, and `a` ends before `a-b` starts. |
-  | `GR-38` | The `GR-25` data of the row above (no `x3`), anchor `z` | `shapes.get('c')` is `empty`, 80 × 50, around `(540, 0)`, and its point is its centre. The band of `a` goes from 130 to 590, from `-π/2 + 10/590` to `π/2 - 10/590`, and holds the 4 corners of the box. The band of `t` goes from 118 to 602. |
-  | `GR-38` | Test universe, anchor group `guild`, depth 1, `groupBy: 'company'` (`GR-33`) | `shop` is `empty`, 80 × 50, around its slot. `guild` is a circle of radius 101.96. |
-  | `GR-39` | Test universe, anchor group `guild`, depth 2, `groupBy: 'company'` (`GR-26`) | `guild`: a circle around `(0, 0)` with radius 125.64, and the point `(0, -137.64)`. `shop`: a band around `(0, 0)`, 13.64 to 113.64, from `π/4 + 10/113.64` to `5π/4 - 10/113.64`, with the point `(-88.84, 88.84)`. |
-  | `GR-39` | The first `LY-25` row | `guild`: a circle of radius 95 around `(-180, 0)`, with the point `(-180, -107)`. `shop`: a circle of radius 95 around `(180, 0)`. |
+  | `GR-36` | Hand-made, the first `LY-08` data, depth `'all'`, `groupBy: 'family'`: a frame on one ring only. "A place" below is `2 × asin(60 / 180)`, 38.94 degrees. | `shapes.get('fam-1')` is a band around `(0, 0)`: `inner` 130, `outer` 230, from 1.15 places before the angle 0 to 1.15 places after it, and no `hub`. That is under 90 degrees of its share of 180. `b1` and `b2` are half a place before and after the angle 0. Its point is `(246, 0)`. The band of `fam-2` is the same around the angle `π`. `shapes` and `ports` have the keys `fam-1`, `fam-2`, in this order. |
+  | `GR-36` | Hand-made: anchor `a` with claims to `b`, `c` and `d`. Only `b` is in `fam-1`. A frame with one node. | The weights are 1.4 and 2. `b` is in the middle of the share of `fam-1`, at the angle `-π/2 + 1.4π / 3.4`. The band: 130 to 230, 0.65 of a place on each side of `b`. Its point is 246 from `(0, 0)` at the angle of `b`. |
+  | `GR-36` | Hand-made: anchor `a` with claims to `b1` to `b9`, all in `fam-1`. A frame that takes the whole ring. | 9.4 places are more than the circle. `start` is `-π/2` and `end - start` is `2π` exactly: the band is not moved inward. 130 to 230. Its point is `(0, 246)`. `b1` is at the angle `-π/2 + 1.4π / 9.4`. |
+  | `GR-36` | Hand-made: `b1` to `b5` in `fam-1`, and `c` with no frame. A band wider than 180 degrees. | One band of 5.3 places, around the middle of the share of `fam-1`. |
+  | `GR-36` | Test universe, `groupBy: 'none'`. Then every mix of `family`, `company`, `temple` with the anchors `jia`, group `guild` and the pair `shop`, `guild`. | No shape and no port in the individual view. In each framed view `shapes` has the keys of `frames`, and the checks of the `LY-29` row below hold. |
+  | `GR-37` | The `GR-35` data, anchor `z`: nesting three deep | `t`: 94 to 266. `a`: 112 to 248. `c` and `a-b`: 130 to 230. `t` has 4.6 places around the bottom. From its start, in places: `t` 0.05 to 4.55, `a` 0.25 to 2.95, `c` 1.45 to 2.75, `a-b` 3.05 to 4.35. `c` is inside `a`, `a` and `a-b` are inside `t`, and `a` ends before `a-b` starts. |
+  | `GR-37` | Hand-made, issue #9: family `p` has the direct members `d1` and `d2`, and family `q` inside it has `n1` to `n6`. `z` has a claim to each of the 8. Anchor `z`. | `rings.get(1)` is 180. `p` has 8.8 places around the bottom. From its start, in places: `p` 0.05 to 8.75, `d1` at 0.7, `d2` at 1.7, `q` 2.25 to 8.55. `p`: 112 to 248. `q`: 130 to 230. No point within 35 of `d1` or `d2` is inside the band of `q`. Both are inside the band of `p`. `n1` to `n6` are inside the band of `q`. |
+  | `GR-37` | The same data, anchor group `p`, depth 2 | 8 slots on a circle of radius `55 / sin(π / 8)`, about 143.72. `p` is a circle of radius 211.72. `q` is a band around `(0, 0)` from 93.72 to 193.72. Each side is 10 inside its slots, measured along the slot ring. `d1` `(0, -143.72)`, `d2` `(101.63, -101.63)`. No point within 35 of `d1` or `d2` is inside the band of `q`. |
+  | `GR-37` | The `GR-35` data, anchor group `t` | The slot radius is about 75.06. `t` is a circle of radius 161.06 (75.06 + 86). `a`: `inner` 0, `outer` 143.06. `c`: `inner` 0, `outer` 125.06. The sides of `a` are 10 inside its slots, and the sides of `c` 20. `c` is inside `a`, and `a` and `a-b` do not overlap. |
+  | `GR-37` | Hand-made: families `t`, `a` (in `t`) and `c` (in `a`), each with 10 direct nodes on ring 1. Anchor `z`. | The ring grows to `45 / sin(π / 31.2)`. The centre of every node is more than 35 from the two straight sides of its own band. |
+  | `GR-38` | The `GR-25` data of the row above (no `x3`), anchor `z` | `shapes.get('c')` is `empty`, 76 × 48, around its position, and its point is its centre. The band of `a` goes from 130 to 590 and holds the 4 corners of the box. The band of `t` goes from 112 to 608. |
+  | `GR-38` | The constant `EMPTY_FRAME_SIZE` | 76 × 48. Half of its diagonal is under half of `MIN_NODE_GAP`. |
+  | `GR-38` | Hand-made: 30 nodes with no frame on ring 1, and family `f` with `x1` on ring 1 and the empty family `e` on ring 2 | The band of `f` holds the 4 corners of the box of `e`. |
+  | `GR-38` | Test universe, anchor group `guild`, depth 1, `groupBy: 'company'` (`GR-33`) | `shop` is `empty`, 76 × 48, around its slot. `guild` is a circle of radius 101.96. |
+  | `GR-39` | Test universe, anchor group `guild`, depth 2, `groupBy: 'company'` (`GR-26`) | `guild`: a circle around `(0, 0)` with radius 145.78, and the point `(0, -161.78)`. `shop`: a band around `(0, 0)`, `inner` 0, `outer` 127.78, from `π/4 + 10/77.78` to `5π/4 - 10/77.78`. The two outlines are 18 apart. The point of `shop` is 143.78 from `(0, 0)` at the angle `3π/4`. |
+  | `GR-39` | The first `LY-25` row | `guild`: a circle of radius 95 around `(-180, 0)`, with the point `(-180, -111)`. `shop`: a circle of radius 95 around `(180, 0)`. |
   | `GR-39` | The `LY-17` row, the `LY-18` row, and the `LY-25` row with `temple` | One member: a circle of radius 50 around `(0, 0)`. No member: `empty`, 240 × 140, around `(0, 0)`, and around `(157.5, 0)` in the pair. |
-  | `GR-40` | Hand-made: anchor `a` is in `fam-1` with `b`. `c` has no frame. `a` has a claim to `b` and to `c`. | `b` `(180, 0)`, `c` `(-180, 0)`. The band of `fam-1`: `hub` 50, `inner` 50, `outer` 230, from `-π/2 + 5/230` to `π/2 - 5/230`. It covers `(0, 0)`. |
-  | `GR-40` | The `LY-11` data. Then hand-made: `a` is in family `c`, which is in family `p`, and nothing else is on the map. | `fam-2` is a circle of radius 50 around `(0, 0)`, with the point `(0, -62)`. Then: `c` is a circle of radius 50 and `p` a circle of radius 62. |
-  | `GR-41` | Hand-made: `a` is in `fam-1`, `b` is in `fam-2`, and a claim joins `a` and `b`. Pair anchor `a`, `b`, `groupBy: 'family'`. | `frames`: `fam-1` and `fam-2` both hold nothing. `a` `(-45, 0)`, `b` `(45, 0)`. Both families are `empty` shapes on ring 1, and `rings.get(1)` is 225. |
-  | `LY-29` | Hand-made: `b` is in `fam-1` and has a claim to the anchor `a`. `c` has a claim to `a` and to 20 more nodes, which have no frame. | The sector of `fam-1` is 1/21 of the circle. `rings.get(1)` is `45 / sin(π / 21)`, about 301.9, and `rings.get(2)` is that plus `RING_GAP`. |
-  | `LY-29` | Hand-made: 40 nodes in 3 families. Each has 4 nodes on ring 1. They have 10, 9 and 9 on ring 2. | 41 positions. 3 bands. Each band covers its own nodes and reaches no other node. The bands do not overlap. No two nodes are closer than `MIN_NODE_GAP - 0.001`. |
+  | `GR-40` | Hand-made: anchor `a` is in `fam-1` with `b`. `c` has no frame. `a` has a claim to `b` and to `c`. | The weights are 1.4 and 1. `b` is at the angle `-π/2 + 1.4π / 2.4` on ring 1. The band of `fam-1`: `hub` 50, `inner` 50, `outer` 230, 0.65 of a place on each side of `b`. `(0, 0)` is inside it. |
+  | `GR-40` | The `LY-11` data. Then hand-made: `a` is in family `c`, which is in family `p`, and nothing else is on the map. | `fam-2` is a circle of radius 50 around `(0, 0)`, with the point `(0, -66)`. Then: `c` is a circle of radius 50 and `p` a circle of radius 68, both around `(0, 0)`. |
+  | `GR-41` | Hand-made: `a` is in `fam-1`, `b` is in `fam-2`, and a claim joins `a` and `b`. Pair anchor `a`, `b`, `groupBy: 'family'`. | `frames`: `fam-1` and `fam-2` both hold nothing. `a` `(-45, 0)`, `b` `(45, 0)`. Both families have the shape `empty`. `rings.get(1)` is 225. |
+  | `GR-45` | Hand-made: `f1` holds `f2`, which holds `f3`, which holds `f4`, which holds `x`. Anchor `z` with a claim to `x`. | The pads of `f4`, `f3`, `f2`, `f1` are 50, 68, 86, 86. The side of `f2` is 0.2 of a place inside the side of `f1`. |
+  | `GR-45` | Hand-made: anchor group `t` holds `y` and `f1`. `f1` to `f4` are nested as above, and `f4` holds `x`. | `y` `(0, -75)`, `x` `(0, 75)`: the side room is 30, not 40. The sides of `f3` and `f4` are both 30 inside the slot of `x`, and the side of `f1` is 10 inside it. |
+  | `GR-46` | Hand-made: `p` holds only the frame `c`, which holds `x`. `y` has no frame. Anchor `z`. | Both bands have the same middle angle. The point of `c` is at its middle. The point of `p` is at 1/4 of its range, 70 or more from the point of `c`. |
+  | `GR-46` | Test universe: `family`, `company` and `temple`, with the anchors `jia`, `geng`, group `guild` and the pair `shop`, `guild`, at limit 1 and limit all, depth 2 | No two names of frames that hold a node are closer than 40 across and 22 down at the same time. |
+  | `GR-47` | The `GR-39` row with `guild`, and the `GR-37` row with the anchor group `p` | `shop`: `inner` is 0, because 27.78 is under 30. `q`: `inner` is 93.72. |
+  | `LY-29` | Hand-made: `b` is in `fam-1` and has a claim to the anchor `a`. `c` has a claim to `a` and to 20 more nodes, which have no frame. | The weights are 1.4 and 20. `rings.get(1)` is `45 / sin(π / 21.4)`, about 307.6, and `rings.get(2)` is 180 more. The band of `fam-1` is 1.3 places wide. |
+  | `LY-29` | Hand-made: 40 nodes in 3 families. Each has 4 nodes on ring 1. They have 10, 9 and 9 on ring 2. | 41 positions. 3 bands. Each band covers its own nodes and reaches no other node. The bands do not overlap. No two nodes are closer than `MIN_NODE_GAP`. |
+  | `LY-30` | Hand-made: anchor group `g` has no member. `x` (family `f`) and the empty family `e` each have a claim to `g`. `groupBy: 'family'`. | `g` is `empty`, 240 × 140. `rings.get(1)` is 138.92 + 180. The band of `f` starts at 138.92 + 130. The box of `e` on ring 1 does not reach the box of `g`. |
+  | `LY-30` | Test universe, limit 1, pair `bing`, `temple`, depth 2, `groupBy: 'company'` | `temple` is an empty box around `(135, 0)`. `rings.get(1)` is 135 + 138.92 + 180. The inner radius of every band is more than the distance of the far corner of the box from `(0, 0)`, about 264.4. |
   | `LY-12` | Empty `levels`, with `groupBy: 'none'` and with `groupBy: 'family'` | Empty layout, no throw |
   | `LY-17` | Test universe, anchor group `temple` (1 member, `bing`), depth 2, `groupBy: 'family'` | `frames` has one key: `temple`, which holds `entity:bing`. `bing` is at `(0, 0)`, though it is level 1. `rings.get(1)` is `RING_GAP` (180): one held node gives a centre radius of 0. `rings.get(2)` is 360. `yi` and `ding` are on ring 2. 3 positions. |
   | `LY-17` | The same, `groupBy: 'none'` | `group:temple` is at `(0, 0)`. `bing` is on ring 1 (180). `yi` and `ding` are on ring 2 (360). 4 positions. `frames` is empty. |
@@ -1638,7 +1686,7 @@ Tasks 13 and 14 below follow this decision.
 
 **Files:** create `src/graph/buildElements.ts`, `src/graph/buildElements.test.ts`,
 `src/graph/framePath.ts`, `src/graph/framePath.test.ts`, `src/graph/style.ts`,
-`src/graph/style.test.ts`.
+`src/graph/style.test.ts`, `src/graph/viewBox.ts`, `src/graph/viewBox.test.ts`.
 
 ```ts
 export type LineMode = 'single' | 'multiple'
@@ -1801,7 +1849,28 @@ node. No element has `data.parent`, because Cytoscape reads that as a compound n
     | `band` | The outer arc from `start` to `end`, clockwise. A straight side to the inner radius. The inner arc back. A straight side closes it. A band wider than 180 degrees uses the large arc. |
     | `band` of 360 degrees | Two circles, outer and inner. The fill rule `evenodd` leaves the hole open. With `inner` 0, or with a `hub`: one circle. |
     | `band` with `inner` 0 | The two sides meet at the centre. |
-    | `band` with `hub` | After the outer arc, a side to the hub circle at `end`. Then the hub circle clockwise, the long way round, to `start`. |
+    | `band` with `hub` | After the outer arc, a side to the hub circle at `end`. Then the hub circle clockwise to `start`: round the side of the anchor that the band does not cover. That is the long way for a band under 180 degrees, and the short way for a band over 180 degrees. |
+15. **A line never passes through a third node** (`LN-25`). A line is drawn from the
+    position of its source to the position of its target. The obstacles are all other
+    drawn nodes: a node reaches half of its `size`, the name tag of a frame reaches 11,
+    and an empty frame reaches half of its shorter side. A line is clear when it stays
+    4 or more from the edge of every obstacle. A straight line that is not clear gets
+    the class `bend` and `data.bend`: it is a curve with one control point, `bend` from
+    the middle of the straight line, at a right angle to it. A positive value is on the
+    side that is clockwise from the direction source to target. The values are tried in
+    the order of `BEND_STEPS`: 60, -60, 120, -120, 180, -180, 240, -240. The first one
+    that makes the curve clear is used. When none is clear, the one that is furthest
+    from an obstacle is used. Several lines of one pair (multiple mode) are checked
+    together: line i of n has the offset `(i - (n - 1) / 2) × 48`, in edge id order.
+    When every line of the pair is clear with its offset alone, none gets a bend and
+    Cytoscape fans them out. If not, every line of the pair gets `bend` = the chosen
+    value plus its offset. The curve is checked as 24 straight pieces.
+16. **The box of the map and the fit** (`viewBox.ts`, pure, `GR-48`). `framesOf` lists
+    the frames in drawing order. `boxOf` gives the box around every node, with 24 of
+    room for its name, and every frame shape. A band counts only for the part of the
+    ring it covers. `sameBox` is true when every side differs by less than 0.5.
+    `fitOf(box, width, height)` gives the zoom and the pan that show the box with 40 of
+    room. The zoom is at least 0.1 and at most 1.5.
 
 `style.ts` maps colour keys and classes to looks (design 4.2). `GraphCanvas` (Task 14)
 draws the parts of an edge with these colours.
@@ -1818,9 +1887,11 @@ draws the parts of an edge with these colours.
 | class `frame` | The frame layer draws its shape with an outline and a light fill, so a nested frame looks darker. The node of the frame is its name, as a small tag at the point of the frame. |
 | class `two-way-differs` | the mark `⇄` before the label, and no arrow |
 | an arrow | the colour of the part at that end of the line. The arrow does not take the colours of the parts by itself (Task 12, question 5). |
-| a label of a line | beside the line, not on it. On the line it hides a coloured part (Task 12, question 5). |
-| class `empty` | a fixed size for a frame, and the text of `strings.emptyGroup` under the name (Task 16) |
-| class `bare` | a small empty frame of a fixed size, 80 × 50, with its name and no text |
+| a label of a line | level, not turned with the line, on a solid background, 11 above the middle of the line. On the line it would hide a coloured part (Task 12, question 5). Several lines of one pair are 48 apart, so their labels do not cover each other. |
+| class `bend` | a curve with one control point: `curve-style: unbundled-bezier`, `control-point-distances` from `data.bend`, `control-point-weights` 0.5 |
+| a frame with the shape `empty` | The name tag has the size of the box, no fill and no border, whatever its classes. The frame layer draws the dashed box. Every other frame has a white tag with a border. |
+| class `empty` | the text of `strings.emptyGroup` under the name (Task 16) |
+| class `bare` | a small empty frame of a fixed size, 76 × 48, with its name and no text. The look is decided by the shape `empty`, not by this class (`GR-50`) |
 | `kind-same-person` | a colour of its own. In multiple mode also a thick line and the mark `＝` before the label. |
 | a part with `ended: true` | grey |
 | class `private` | the whole line is dashed. Every claim on it is known only by named entities. |
@@ -1880,7 +1951,7 @@ A part with `ended: true` has the grey colour.
   | `GR-23` | `groupBy: 'company'` | The `frame` node of `shop` has `data.holder` `group:guild`. The frame of `guild` has no holder and comes before the frame of `shop` in the output. No edge holds `member-shop-guild`: the frame of `guild` shows it. The edge `group:guild\|group:shop` still exists. It holds only `claim-group-group`, and joins the point of the frame of `guild` to the point of the frame nested in it. |
   | `GR-23` | `groupBy: 'company'`, limit 0 | The frame of `shop` has no `data.holder`. The reader has not learned `member-shop-guild`. |
   | `GR-24` | Hand-made: `a` is in family `fam-2` (learned first) and in family `fam-1`. `b` is in `fam-1`. A claim joins `a` and `b`. Anchor `a`, `groupBy: 'family'`. | Both families are `frame` nodes. `a` has the holder `group:fam-2`, and `b` has `group:fam-1`. One membership edge: `entity:a\|group:fam-1`. |
-  | `GR-25` | Hand-made, the `LY-11` data of Task 11 (no `b`) | `fam-1` is a node with the classes `frame` and `bare`, with a position, and with the shape `empty`, 80 × 50, around that position. It does not have the class `empty`. The edge `entity:a\|group:fam-1` exists. |
+  | `GR-25` | Hand-made, the `LY-11` data of Task 11 (no `b`) | `fam-1` is a node with the classes `frame` and `bare`, with a position, and with the shape `empty`, 76 × 48, around that position. It does not have the class `empty`. The edge `entity:a\|group:fam-1` exists. |
   | `GR-26` | Anchor group `guild`, depth 2, `groupBy: 'company'` | Two `frame` nodes. The frame of `guild` has the class `anchor`. The frame of `shop` has `data.holder` `group:guild`, and not `anchor`. `ji` and `wu` have the holder `group:guild`, and `yi` and `geng` have `group:shop`. No edge holds `member-shop-guild`. |
   | `GR-33` | The same, depth 1 | The frame of `shop` has the classes `frame` and `bare`, the holder `group:guild`, and the position `(-45, 25.98)`, within 0.01. 4 nodes: the frame of `guild`, `ji`, `wu` and the frame of `shop`. |
   | `GR-32` | Hand-made, the `GR-32` data of Task 11 | The node of `e` has no `data.holder`. The edge `entity:e\|group:g` exists, holds the membership of `e` in `g`, and joins `e` to the frame. Both ends have the class `anchor`. |
@@ -1923,6 +1994,18 @@ A part with `ended: true` has the grey colour.
   | `GR-42` | `groupBy: 'company'` | The frame nodes of `guild` and `shop` have the position `layout.ports` gives and the `data.shape` `layout.shapes` gives, and both shapes are bands. The two ends of the edge `group:guild\|group:shop` have different positions. No element has `data.parent`. `temple` and `yi` have no `data.shape`. |
   | `GR-41` | Hand-made, the `GR-41` data of Task 11 | No node has a holder. 2 membership edges: `entity:a\|group:fam-1` and `entity:b\|group:fam-2`. Both families have the class `bare`. `a` and `b` have the class `anchor`. |
   | `LN-23` | Multiple mode. `selected` is `entity:jia\|entity:yi#address`, then `entity:jia\|entity:yi`. Then single mode with the first value. | First: only the address edge has the class `selected`. Then: all 3 edges of the pair. Single mode: the one edge of the pair. |
+  | `LN-25` | Hand-made layout: `a` `(0, 0)`, `b` `(200, 0)`, one line `a`, `b`. `c` at `(100, 20)`, then `(100, 18)`, then `(100, 0)`. Then `c` `(100, 0)`, `d` `(100, 30)`, `e` `(100, -30)`. | No bend (the edge of `c` is 5 away). Then `bend` -60. Then 60, also when the claim is written from `b` to `a`. Then 120. |
+  | `LN-25` | The same with two lines of the pair in multiple mode and `c` at `(100, 0)`. Then `c` at `(100, 90)`. | `bend` 96 and 144, in edge id order: around 60 the nearer line is 3 from `c`. Then no bend. |
+  | `LN-25` | Test universe, depth 2. Then the anchors `jia`, `geng`, group `guild` and the pair `shop`, `guild`, with every grouping, depth 1, 2 and all, and both modes. | `entity:ji\|group:guild` and `entity:bing\|entity:yi` have the class `bend`. `entity:jia\|entity:yi` does not. Then: every line, straight or curved, stays 4 or more from every third node. |
+  | `LN-26` | Hand-made. Single mode: a relationship with the tone positive and a thought with the tone negative. Then a relationship with no tone. Multiple mode: two thoughts with the tones positive and positive, positive and negative, positive and none. | `tone-positive`, then no tone class. Then `tone-positive`, none, none. |
+  | `LY-07` | Hand-made: frames `z-parent`, `a-child` (inside `z-parent`) and `m-other`. Then entities given as `c`, `a`, `b`, and claims `z-claim`, `m-claim`, `a-claim` on one pair. | Frames: `m-other`, `z-parent`, `a-child`: by depth, then by id. Nodes `a`, `b`, `c`. `claimIds`: `a-claim`, `m-claim`, `z-claim`. |
+  | `LY-22` | Hand-made: group `g` has no member and is level 1 | Individual view: the class `group` only. Framed view: `frame` and `bare`. No `empty`. |
+  | `LY-06` | Hand-made, with importance 100, 25 and 44.45 and strength 10, 6.5 and 6.4 | Sizes 70, 60 and just under 70. Widths 8, 8 and 7.9. |
+  | `LN-09` | Hand-made, multiple mode: a one-way and a mutual relationship on one pair | No arrow class and no `two-way-differs`. In single mode the main claim is one-way: `arrow-to`. |
+  | `LN-02` | Hand-made, multiple mode, strength 2 for the pair | Both lines of the pair have the width 3.5. |
+  | `LN-15` | Hand-made: two thoughts on one pair, one ended. Then both ended. | The thought part is not ended. Then it is ended. |
+  | `LN-16` | `sortClaims` with one relationship of each sub-type, with claim ids in the opposite order | family, romance, employment, loyalty, mentor, friendship, rivalry, other |
+  | `LN-03` | Hand-made, group by family: `x` has a current and an ended membership of `f` | No membership line. In the individual view: one line with both claims. |
   | `LY-06` | Single mode | The node of `jia` has the label `測試甲`, `ja` `テスト甲`, level 0 and the position `(0, 0)`. Its size is 30 + 6 × the square root of its importance. `shop` has `groupKind` `company`. Every size is from 30 to 70. The edge of `jia`–`yi` has the width 4.5 (3 shared events), and the edge of `jia`–`ji` 1.5. |
 
   Tests of `framePath.ts`:
@@ -1937,6 +2020,8 @@ A part with `ended: true` has the grey colour.
   | `GR-43` | The first band with `inner` 0 | `M 200 0 A 200 200 0 0 1 0 200 L 0 0 Z` |
   | `GR-43` | A band of 360 degrees, 130 to 230. Then with `inner` 0. | Two circles: `M -230 0 A 230 230 0 1 0 230 0 A 230 230 0 1 0 -230 0 Z M -130 0 A 130 130 0 1 0 130 0 A 130 130 0 1 0 -130 0 Z`. Then only the first circle. |
   | `GR-43` | The first band with `hub` 50 and `inner` 50. Then the same over 360 degrees. | `M 200 0 A 200 200 0 0 1 0 200 L 0 50 A 50 50 0 1 1 50 0 Z`. Then one circle of radius 200. |
+  | `GR-43` | A band from `-π/2` to `π` with `hub` 50 and `inner` 50 | `M 0 -200 A 200 200 0 1 1 -200 0 L -50 0 A 50 50 0 0 1 0 -50 Z`: the short arc round the anchor. |
+  | `GR-43` | A circle of radius 100.004. An empty frame of size 0 around `(2/3, -0.001)`. | `100` with no places. `0.67` and `0`: no `-0`. |
   | `GR-43` | A band from `-π/2` to `π/2`. A circle of radius 1/3. | No `-0` in the path. The radius is written `0.33`. |
   | `GR-44` | The first band, and the points `(100, 100)`, `(50, 50)`, `(150, 150)`, `(100, -100)`, `(-100, 100)` | Inside, then four times outside: too near, too far, and twice at a wrong angle |
   | `GR-44` | A band from `π/2` to `3π/2`, a band of 360 degrees, a band with a hub, a circle and an empty frame | Each gives the right answer for a point inside and a point outside |
@@ -1950,6 +2035,18 @@ A part with `ended: true` has the grey colour.
   | `LN-24` | 3 parts | `colors` has each colour twice. `positions` is `0 33.33 33.33 66.67 66.67 100`. `sourceColor` is the first colour and `targetColor` the last. |
   | `LN-24` | 2 parts, then 2 parts with the first one ended | `positions` is `0 50 50 100`. The ended part is grey, and so is `sourceColor`. |
   | `LN-24` | Every colour key of the table above | Each has a colour. No two are the same, and none is the "ended" grey. |
+  | `GR-50` | The rules `node.frame` and `node.frame.anchor`, with the shape `empty` (240 × 140) and with the shape `circle` | Shape `empty`: `background-opacity` 0, `border-width` 0 in both rules, width 240, height 140. Shape `circle`: 1, 1 and 2.5, height 22, and the width `13 × characters + 14`. No selector names `.bare` or `.empty`. |
+  | `LN-27` | The rule `edge` | `text-rotation` `none`, `text-background-opacity` 1, `text-margin-y` -11 |
+  | `LN-25` | The rule `edge.bend` | `unbundled-bezier`, the distance from `data.bend`, the weight 0.5. It comes after the rule `edge`. |
+
+  Tests for `viewBox.ts`:
+
+  | Case ID | Case | Expected |
+  |---|---|---|
+  | `GR-48` | `framesOf` with two frames, two nodes and a line | The two frames, in order, with their classes |
+  | `GR-48` | `boxOf` with two nodes of size 30. With a band from 0 to 90 degrees. With a band from -45 to 45 degrees. With a hub. With a circle, with an empty frame, with only a line, with nothing. | `-39, -39` to `139, 89`. Only the quarter the band covers. `x2` is the outer radius. The hub circle counts. The shapes as they are. Undefined for the last two. |
+  | `GR-48` | `sameBox` | True for the same box and for a difference of 0.4. False for a difference of 1, and for one missing box. |
+  | `GR-48` | `fitOf` with a box of 1000 × 500 in 1080 × 800, a box of 1000 × 1000 in 580 × 2000, a tiny box, and windows of 60, 80 and 0 | Zoom 1 with the pan `(40, 150)`. Zoom 0.5. Zoom 1.5. Zoom 0.1, never 0 or less. |
 
 - [ ] **Step 2.** Run, see it fail. **Step 3.** Write the code. **Step 4.** Run, see it pass.
 - [ ] **Step 5.** Run `pnpm check:cases --write`.
@@ -1981,9 +2078,15 @@ nodes and the lines.
 - It creates the Cytoscape instance once, in an effect, with `layout: { name: 'preset' }`.
 - When `elements` changes, it does not rebuild. It adds new elements, removes missing
   ones, updates `data` and `classes` of the rest, and animates nodes to their new
-  positions in 400 ms. Then it fits the view with 40 px padding, also animated. The
-  view is fitted to where everything will be: every node with room for its name, and
+  positions in 400 ms. It replaces the data: a field that the new data does not have,
+  such as `shape` or `holder`, is removed. Then it fits the view with 40 px padding,
+  also animated, but only when the box of the map changed (`sameBox`, Task 13, rule 16).
+  A click changes a class and not the box, so the reader keeps the pan and the zoom.
+  The view is fitted to where everything will be: every node with room for its name, and
   every frame shape. The first drawing has no animation.
+- `GraphCanvas.test.tsx` tests this with a stand-in for Cytoscape, because jsdom has no
+  canvas: the tap on a frame, on a node, on a line and on the background (`GR-44`), one
+  path per frame, the fit, the replaced data and the removed elements (`GR-49`).
 - It draws the `parts` of an edge with `line-fill: linear-gradient`. For n parts it sets
   `line-gradient-stop-colors` to each part's colour twice, and
   `line-gradient-stop-positions` to the hard stops `0, 100/n, 100/n, 200/n, ...`, so the
@@ -2014,7 +2117,7 @@ nodes and the lines.
   and the nodes move for 400 ms.
 - A plain group node (class `group`) is drawn at its position, like an entity node, with
   its own shape.
-- A frame with the class `bare` is a box of 80 × 50 at its position, with its name in
+- A frame with the shape `empty` and the class `bare` is a box of 76 × 48 at its position, with its name in
   it. The size comes from its shape (Task 11, rule 10). Its node has the size of the box
   and is not seen, so a line ends at the border of the box.
 - An anchor frame with the class `empty`, or with no node inside it, is a box of
@@ -2043,6 +2146,8 @@ nodes and the lines.
   development server (and only it, `import.meta.env.DEV`) also reads these keys from
   the address, in `src/ui/devView.ts`: `a`, `d`, `m`, `g` and `s`, spelled as in
   Task 15, `l` for the reader's limit, and `demo=forty` for a hand-made map of 40 nodes
+  (`App.tsx` loads `devView.ts` with `import()` inside `if (import.meta.env.DEV)`, so the
+  built app does not hold it)
   in 3 frames. Task 15 replaces this file with the real settings. `l` and `demo` do not
   move to Task 15: a real link never holds the reader's limit.
 - [ ] **Step 4.** Run `pnpm dev`. Open the page. Check by eye, and save screenshots to
