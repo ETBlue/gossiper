@@ -8,6 +8,11 @@ parent by a membership claim, levels have one rule for every node, and the map h
 views (individual and framed). See 3.1, 3.2, 3.5, 4.2 and 4.3. A merged frame is later
 work (4.8). A period is visible from the start (3.4).
 
+Changed on 2027-01-02, after the Cytoscape test: a frame is a piece of the ring, not a
+box, and the app draws it on its own layer. A nested frame is a smaller piece inside the
+piece of its parent. The two ends of a pair anchor are never inside a frame. See 4.2,
+4.3 and 5.
+
 ## 1. What Gossiper is
 
 Gossiper is a web app that shows relationships, events and gossip between characters as an
@@ -526,18 +531,20 @@ Certainty and "known by" already exist. The model does not need a redesign.
   | Rule | Detail |
   |---|---|
   | What a frame holds | Its current members that are on the map: entities and child groups. |
+  | The shape of a frame | A frame is a piece of the ring, not a box: it goes from one angle to another, and from an inner radius to an outer radius. So a frame never covers a node of another frame. An anchor frame is a circle at the centre. See 4.3. |
   | A membership that a frame shows | It has no line. The frame shows it. |
   | Every other membership | It is a line, as in the individual view, with an arrow from the member to the group. The line goes to the plain node of the group, or to its frame. |
   | A child group whose parent is a frame | It is inside the frame of its parent. When the child is a frame too, it is a nested frame. When it is of another kind, it is a plain node inside the frame. |
   | A node in two groups of the chosen kind | One frame holds it (see 4.3). Its membership of the other group is a line to that frame. |
   | A group of the chosen kind that holds no node on the map | It is an empty frame: a frame of a fixed small size, with its name. It sits on the ring of its level. When it is inside an anchor frame, it is one slot of that frame instead (4.3). It has no text inside. This happens when its members are past the depth, or when only another claim joins it to the map. |
   | The anchor is a group | It always gets a frame, also when its kind is not the chosen kind, and also when it has no current member the viewer may see (see 4.3). Its members sit inside the frame at the centre. |
-  | A child group of the anchor group | It sits inside the anchor frame, like any other member. A child of the chosen kind is a nested frame there, with its own members inside it. A child of another kind is a plain node there. This is the first try. The owner looks at the result on screen and may change it. |
+  | A child group of the anchor group | It sits inside the anchor frame, like any other member. A child of the chosen kind is a nested frame there, with its own members inside it: a piece of the circle on which the members sit. A child of another kind is a plain node there. |
   | A group past the depth | It is not on the map, so it is not a frame. A node on the outermost ring can so have no frame, though it is in a group of the chosen kind. |
 
   In the individual view an anchor group is a plain node at the centre.
 - **Group lines:** a claim between two groups, or between an entity and a group, is drawn
-  like any other line. It ends at the plain node of the group, or at its frame. Every
+  like any other line. It ends at the plain node of the group, or at the name of its
+  frame, which sits at one fixed point of the frame (4.3). Every
   group on the map is drawn, so such a line is drawn whenever both of its ends are on
   the map.
 - **Merged frame (later):** a frame can be merged into one box. See 4.8.
@@ -548,12 +555,21 @@ Certainty and "known by" already exist. The model does not need a redesign.
 |---|---|
 | The anchor is at the centre | It never moves over time. |
 | Distance shows level | Level 1 on the first ring, level 2 on the second, and so on. A group that is a plain node sits on the ring of its level, like an entity. One exception, in the framed view: every node inside an anchor frame sits at the centre, whatever its level. That is: the members of the anchor group (level 1), and the nodes inside a frame that is nested in the anchor frame (level 2 or more). So ring 1 can be empty there: it holds only the level 1 nodes that are not members. Every node outside the anchor frame still sits on the ring of its level. |
-| The size of an anchor frame | The anchor frame grows with what it holds. Count its slots: every node inside it, directly or through nested frames, and every empty frame inside it. The slots sit on one circle at the centre. The radius depends only on the number of slots, so the same input gives the same size. The nodes of one nested frame are next to each other on the circle. Ring 1 starts one ring gap outside this circle. |
-| The size of an empty frame | Fixed. A small box for a group that holds no node on the map. A larger box for an anchor group with no current member, because it holds a text (see below). |
-| Direction shows group | In the framed view each frame has a sector. Its members stay together. A nested frame keeps its members together inside the sector of its parent. In the individual view there are no sectors. |
+| The size of an anchor frame | The anchor frame grows with what it holds. Count its slots: every node inside it, directly or through nested frames, and every empty frame inside it. The slots sit on one circle at the centre. The radius depends only on the number of slots and on how many levels of frames are nested in it (each level gives every slot a little more room, for the sides of the nested frames), so the same input gives the same size. The nodes of one nested frame are next to each other on the circle. Ring 1 starts one ring gap outside this circle. |
+| The size of an empty frame | Fixed. A small box for a group that holds no node on the map. It fits in the place of one node. A larger box for an anchor group with no current member, because it holds a text (see below). Ring 1 starts one ring gap outside the corners of that larger box. |
+| Direction shows group | In the framed view each frame has a sector: one angle range, the same on every ring. Its members stay together. A nested frame has a part of the sector of its parent, and the direct members of the parent sit in the rest of it. In the individual view there are no sectors. |
+| A frame is only as wide as its nodes need | The circle is shared by weight, as above. But inside a frame the place of one node has a largest width. A frame that gets more room than that takes only what it needs and sits in the middle of its share. The rest of the share stays empty: it is not given to the other sectors. So a frame with 2 or 3 nodes does not cover half the map, and a node moves only when the weights, the centre or the innermost ring of its own frame change. The nodes with no frame keep their whole share. |
+| The shape of a frame | A frame on the rings is a piece of the ring (a band): the angle range of its sector, from a little inside its innermost ring to a little outside its outermost ring. A nested frame is a smaller band inside the band of its parent, and the two outlines are clearly apart on every side. A frame that takes the whole circle is a whole ring. Two bands never overlap unless one is nested in the other, and a band never reaches a node that is not inside it. Distance still shows level: no node leaves its ring. |
+| The shape of an anchor frame | A circle at the centre, around the circle on which its slots sit. A frame nested in it is a piece of that slot circle, around its own slots. When the hole in the middle of that piece would be tiny, the piece reaches the centre. The two frames of a pair anchor are two circles side by side. |
+| A frame that holds the anchor entity | Its band starts at a small circle around the anchor, so the anchor is inside the frame. When it holds no other node on the map, it is only that circle. |
+| Every place is wide enough | On every ring, each node has a place of its own, at least as wide as the smallest distance between two nodes. A ring grows until this holds. So every node keeps a clear distance from the side of its sector, and a band stays clear of the nodes next to it. A frame also keeps a little room free on each of its two sides, so a node does not cross the side of its own band. |
+| Where a line to a frame ends | At one fixed point of the frame, where the name of the frame sits: just outside the outer edge of a band, at its middle angle, just above the top of a circle, and at the centre of an empty frame. When the name of another frame is already there, the name takes the next of a fixed list of places on the same edge. So two names are never on top of each other, and a line from a frame to a frame inside it is a plain line. |
+| A line bends off a third node | A line is straight. When the straight line would pass through a node that is not one of its two ends, through the name under such a node, through an empty frame or through the name of a frame, it is a curve. The side and the size of the curve come from a fixed list (60, -60, 120, -120, and so on up to 480, -480), so they are the same on every run. The first bend that is clear is used. When none is clear, the line may pass through a name, but it stays as far from a node as the list allows. A line through a third node would read as a relationship that does not exist. This rule does not promise a clear line: `LN-25` in `docs/edge-cases.md` has the measured numbers of what is left. |
+| The numbers of the layout | The plan has them (Task 11, rules 4, 6 and 10, and Task 13, rule 15). The main ones: a place in a frame is at most 120 wide, a small empty frame is 76 × 48, an empty anchor frame is 240 × 140, and several lines of one pair are 48 apart. |
+| The label of a line | Level, not turned with the line, on a solid background, just above the middle of the line. When it would cover a node, a name or another label there, it moves along the line to the first free place of a fixed list. When no place is free it stays at the middle. |
 | Direction does not follow the playhead | Sectors are computed from everything inside the reader's limit, not from one moment. So moving the playhead does not change a node's direction. |
 | What can change a direction | A change of one of these: anchor, depth, "group by", version, the reader's limit. |
-| A node in two groups of the chosen kind | One frame holds it. Until step 3 (a temporary rule, because there is no playhead yet): the group whose membership the reader learned first (the lower "reader learns at"; on a tie the lower group id). From step 3: the group it joined first in in-world order. Its membership of the other group is a line to that frame. The same rule picks the parent frame of a child group with two parents. A member of an anchor group is always held by the anchor frame. One exception, for a pair anchor: when one end of the pair is a member of the other end, it is not held. The two ends sit side by side. |
+| A node in two groups of the chosen kind | One frame holds it. Until step 3 (a temporary rule, because there is no playhead yet): the group whose membership the reader learned first (the lower "reader learns at"; on a tie the lower group id). From step 3: the group it joined first in in-world order. Its membership of the other group is a line to that frame. The same rule picks the parent frame of a child group with two parents. A member of an anchor group is always held by the anchor frame. One exception, for a pair anchor: the two ends of a pair are never inside a frame. They sit side by side, also when one end is a member of the other end, and also when both are entities. |
 | The current name of an entity or a group | Until step 3 (a temporary rule, because there is no playhead yet): among the main names the viewer may see, the ones that have not ended come first, and then the name with the highest "reader learns at" is used. From step 3: the main name that is valid at the in-world playhead (see 3.3). |
 | Distance can change over time | A node moves inward or outward when its level changes. |
 | A tie ends | An ended tie does not count for the level. So the node moves outward, to the level that its other ties give. A membership is a tie like any other claim. |
@@ -577,7 +593,7 @@ entities, two groups, or an entity and a group. A membership line can be the anc
 |---|---|
 | Levels | The two ends are level 0. Nothing else is. The members of a group end are level 1. |
 | Individual view | The two ends sit at the centre, side by side, as two plain nodes. This is the same for two entities, two groups, or an entity and a group. |
-| Framed view, two entities | Both entities sit at the centre, side by side. |
+| Framed view, two entities | Both entities sit at the centre, side by side. Neither is inside a frame. A membership of an end in a group of the chosen kind is a line to that frame. |
 | Framed view, two groups | Both group frames sit at the centre, side by side, each with its current members inside. |
 | Framed view, an entity and a group | The entity sits beside the group's frame. |
 | Left and right | The end with the lower node key is on the left. The other end is on the right. |
@@ -752,7 +768,7 @@ and whether the choice is kept in a shared link.
 | Releases | The git history of the snapshot file is the list of releases. Restore is a git revert. There is no release storage and no restore feature in the app. |
 | Preview | The admin page builds a draft snapshot in the browser, with the same `buildSnapshot`. No server function is needed. |
 | Front end | React, TypeScript, Vite, on a static host. Loads the snapshot once. Filters in the browser. |
-| 2D graph | Cytoscape.js with positions computed by the app. To be confirmed by a small test at the start of step 2. |
+| 2D graph | Cytoscape.js draws the nodes and the lines, with positions computed by the app. A small test at the start of step 2 confirmed it (`spike/README.md`). Frames are not compound nodes of Cytoscape: the app computes their shapes and draws them on its own layer under the graph, which follows the pan and the zoom. |
 | 3D view | Custom three.js, using the same position function. |
 
 Scripts in place of server functions have two costs:

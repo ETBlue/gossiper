@@ -1,0 +1,550 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <title>Gossiper: Cytoscape test</title>
+    <style>
+      html,
+      body {
+        margin: 0;
+        height: 100%;
+        font-family: system-ui, sans-serif;
+      }
+      #title {
+        position: absolute;
+        top: 8px;
+        left: 12px;
+        z-index: 2;
+        font-size: 15px;
+        max-width: 900px;
+      }
+      #log {
+        position: absolute;
+        bottom: 8px;
+        left: 12px;
+        z-index: 2;
+        font: 13px/1.4 ui-monospace, monospace;
+        white-space: pre;
+      }
+      #cy {
+        position: absolute;
+        inset: 0;
+      }
+      nav {
+        position: absolute;
+        top: 8px;
+        right: 12px;
+        z-index: 2;
+        font-size: 13px;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="title"></div>
+    <nav id="nav"></nav>
+    <div id="log"></div>
+    <div id="cy"></div>
+    <!--
+      The Cytoscape test of Task 12. It is not part of the app.
+      Open it through Vite: pnpm dev, then /spike/cytoscape.html?q=<scene>.
+      Each scene answers one question. The answers are in spike/README.md.
+    -->
+    <script type="module">
+      import cytoscape from 'cytoscape'
+
+      const params = new URLSearchParams(location.search)
+      const scene = params.get('q') ?? '0'
+
+      const RING_GAP = 180
+      const MIN_NODE_GAP = 90
+      const START = -Math.PI / 2
+      const SECTOR_COLOURS = ['#c0392b', '#27ae60', '#2980b9']
+
+      /** A point on a circle. Angle 0 is at the top, and angles go clockwise. */
+      const onCircle = (radius, turn) => ({
+        x: radius * Math.cos(START + turn * 2 * Math.PI),
+        y: radius * Math.sin(START + turn * 2 * Math.PI),
+      })
+
+      /**
+       * Nodes in 3 sectors on 2 rings. `perRing` is the number of nodes on each ring.
+       * A ring grows when its nodes would be closer than MIN_NODE_GAP.
+       * `withFrames` gives every sector one compound node as its frame.
+       */
+      function ringElements(perRing, withFrames, rotate = 0, sectors = 3) {
+        const elements = []
+        if (withFrames) {
+          for (let s = 0; s < sectors; s++) {
+            elements.push({ data: { id: `frame-${s}`, label: `群組 ${s + 1}` }, classes: 'frame' })
+          }
+        }
+        perRing.forEach((count, ringIndex) => {
+          const radius = Math.max(
+            (ringIndex + 1) * RING_GAP,
+            (count * MIN_NODE_GAP) / (2 * Math.PI),
+          )
+          for (let i = 0; i < count; i++) {
+            const sector = Math.floor((i * sectors) / count)
+            elements.push({
+              data: {
+                id: `n-${ringIndex}-${i}`,
+                label: `${ringIndex + 1}-${i + 1}`,
+                colour: SECTOR_COLOURS[sector % 3],
+                parent: withFrames ? `frame-${sector}` : undefined,
+              },
+              position: onCircle(radius, (i + 0.5) / count + rotate),
+              classes: 'entity',
+            })
+          }
+        })
+        return elements
+      }
+
+      const baseStyle = [
+        {
+          selector: 'node.entity',
+          style: {
+            width: 40,
+            height: 40,
+            'background-color': 'data(colour)',
+            label: 'data(label)',
+            'font-size': 12,
+            'text-valign': 'center',
+            color: '#fff',
+          },
+        },
+        {
+          selector: 'node.frame',
+          style: {
+            shape: 'round-rectangle',
+            'background-color': '#888',
+            'background-opacity': 0.08,
+            'border-width': 1.5,
+            'border-color': '#555',
+            padding: 14,
+            label: 'data(label)',
+            'font-size': 13,
+            'text-valign': 'top',
+            'text-halign': 'center',
+            'text-margin-y': -4,
+            color: '#333',
+          },
+        },
+        {
+          selector: 'node.nested',
+          style: { 'border-color': '#d35400', 'background-color': '#d35400', color: '#d35400' },
+        },
+        {
+          selector: 'edge',
+          style: {
+            width: 2,
+            'curve-style': 'bezier',
+            'line-color': '#666',
+            label: 'data(label)',
+            'font-size': 12,
+            'text-rotation': 'autorotate',
+            'text-background-color': '#fff',
+            'text-background-opacity': 0.9,
+            'text-background-padding': 2,
+          },
+        },
+        // For the edge from a frame to the frame inside it. Cytoscape always draws that edge
+        // as a loop. `?straight=<number>` sets the step size of the loop.
+        {
+          selector: 'edge.straight',
+          style: { 'control-point-step-size': Number(params.get('straight')) || 40 },
+        },
+        {
+          selector: 'edge.arrow',
+          style: { 'target-arrow-shape': 'triangle', 'target-arrow-color': '#666' },
+        },
+      ]
+
+      const scenes = {
+        '0': {
+          title: 'Step 1. 12 nodes at fixed positions, 3 sectors, 2 rings, layout preset.',
+          elements: () => ringElements([6, 6], false),
+        },
+        '1a': {
+          title: 'Question 1. 12 nodes. One compound node per sector as its frame.',
+          elements: () => ringElements([6, 6], true),
+        },
+        '1b': {
+          title: 'Question 1. 40 nodes (12 on ring 1, 28 on ring 2). One frame per sector.',
+          elements: () => ringElements([12, 28], true),
+        },
+        '1c': {
+          title:
+            'Question 1, extra. 40 nodes. Each sector has one frame per ring, so a frame is an arc piece and not a whole sector.',
+          elements: () => {
+            const elements = ringElements([12, 28], false)
+            for (const el of elements) {
+              const [, ring, i] = el.data.id.split('-').map(Number)
+              const count = ring === 0 ? 12 : 28
+              el.data.parent = `frame-${ring}-${Math.floor((i * 3) / count)}`
+            }
+            for (let r = 0; r < 2; r++)
+              for (let s = 0; s < 3; s++)
+                elements.unshift({
+                  data: { id: `frame-${r}-${s}`, label: `群組 ${r + 1}.${s + 1}` },
+                  classes: 'frame',
+                })
+            return elements
+          },
+        },
+        '1d': {
+          title: 'Question 1, extra. 40 nodes (12 on ring 1, 28 on ring 2) in 6 sectors. One frame per sector.',
+          elements: () => ringElements([12, 28], true, 0, 6),
+        },
+        '2': {
+          title: 'Question 2. A labelled edge between two compound nodes.',
+          elements: () => [
+            ...ringElements([6, 6], true),
+            {
+              data: { id: 'e-frames', source: 'frame-0', target: 'frame-1', label: '敵對' },
+              classes: 'arrow',
+            },
+            { data: { id: 'e-frames-2', source: 'frame-1', target: 'frame-2', label: '同盟' } },
+          ],
+        },
+        '3': {
+          title: 'Question 3. Four edges between the same two nodes, at 100% zoom.',
+          zoom: 1,
+          style: [
+            {
+              selector: 'edge.par',
+              style: {
+                'line-color': 'data(colour)',
+                'target-arrow-color': 'data(colour)',
+                'source-arrow-color': 'data(colour)',
+                color: 'data(colour)',
+                'control-point-step-size': 34,
+              },
+            },
+            { selector: 'edge.to', style: { 'target-arrow-shape': 'triangle' } },
+            { selector: 'edge.from', style: { 'source-arrow-shape': 'triangle' } },
+            { selector: 'edge.dashed', style: { 'line-style': 'dashed' } },
+          ],
+          elements: () => {
+            const kinds = [
+              ['家人', '#27ae60', ''],
+              ['稱呼：姐姐', '#8e44ad', 'to'],
+              ['想法：信任', '#d35400', 'from'],
+              ['欠債', '#2c3e50', 'to dashed'],
+            ]
+            const pair = (a, b, pa, pb, tag) => [
+              { data: { id: a, label: a, colour: '#555' }, position: pa, classes: 'entity' },
+              { data: { id: b, label: b, colour: '#555' }, position: pb, classes: 'entity' },
+              ...kinds.map(([label, colour, cls], i) => ({
+                data: { id: `${tag}-${i}`, source: a, target: b, label, colour },
+                classes: `par ${cls}`,
+              })),
+            ]
+            return [
+              // One ring gap apart, as an anchor and a ring 1 node are.
+              ...pair('甲', '乙', { x: -300, y: -150 }, { x: -120, y: -150 }, 'h'),
+              // Two nodes next to each other on a ring: MIN_NODE_GAP apart.
+              ...pair('丙', '丁', { x: 120, y: -150 }, { x: 210, y: -150 }, 's'),
+              // A long sloped pair.
+              ...pair('戊', '己', { x: -300, y: 60 }, { x: 0, y: 240 }, 'd'),
+              // A vertical pair.
+              ...pair('庚', '辛', { x: 250, y: 20 }, { x: 250, y: 260 }, 'v'),
+            ]
+          },
+        },
+        '4': {
+          title:
+            'Question 4. Nodes animate to new positions in 400 ms. ?stop=<ms> freezes the animation at that time.',
+          elements: () => ringElements([6, 6], true),
+          after: (cy, log) => {
+            const target = new Map(
+              ringElements([6, 6], true, 1 / 6)
+                .filter((el) => el.position)
+                .map((el) => [el.data.id, el.position]),
+            )
+            // One node also changes its ring.
+            target.set('n-1-0', onCircle(RING_GAP * 1.5, 0.25))
+            const probe = cy.getElementById('n-0-0')
+            const samples = []
+            let t0 = 0
+            let running = true
+            const sample = () => {
+              const p = probe.position()
+              samples.push([performance.now() - t0, p.x, p.y])
+              if (running) requestAnimationFrame(sample)
+            }
+            const report = (note) => {
+              let maxStep = 0
+              for (let i = 1; i < samples.length; i++) {
+                maxStep = Math.max(
+                  maxStep,
+                  Math.hypot(samples[i][1] - samples[i - 1][1], samples[i][2] - samples[i - 1][2]),
+                )
+              }
+              const first = samples[0]
+              const last = samples[samples.length - 1]
+              const total = Math.hypot(last[1] - first[1], last[2] - first[2])
+              log(
+                `${note}\nnode 1-1: from (${first[1].toFixed(1)}, ${first[2].toFixed(1)}) to (${last[1].toFixed(1)}, ${last[2].toFixed(1)})` +
+                  `\ndistance moved ${total.toFixed(1)} px in ${last[0].toFixed(0)} ms, ${samples.length} frames` +
+                  `\nlargest move in one frame ${maxStep.toFixed(1)} px`,
+              )
+            }
+            setTimeout(() => {
+              t0 = performance.now()
+              sample()
+              let left = target.size
+              cy.nodes('.entity').forEach((node) => {
+                node.animate(
+                  { position: target.get(node.id()) },
+                  {
+                    duration: 400,
+                    easing: 'ease-in-out',
+                    complete: () => {
+                      left -= 1
+                      if (left === 0) {
+                        running = false
+                        sample()
+                        report('animation done')
+                      }
+                    },
+                  },
+                )
+              })
+              const stop = Number(params.get('stop'))
+              if (stop > 0) {
+                setTimeout(() => {
+                  cy.nodes().stop()
+                  running = false
+                  report(`stopped at ${stop} ms`)
+                }, stop)
+              }
+            }, 300)
+          },
+        },
+        '5': {
+          title:
+            'Question 5. One edge, 3 colour parts with hard stops (line-fill: linear-gradient). Source is the node "S".',
+          zoom: 1,
+          style: [
+            {
+              selector: 'edge.parts',
+              style: {
+                width: 'data(width)',
+                'line-fill': 'linear-gradient',
+                'line-gradient-stop-colors': '#27ae60 #27ae60 #8e44ad #8e44ad #d35400 #d35400',
+                'line-gradient-stop-positions': '0 33.33 33.33 66.67 66.67 100',
+                'target-arrow-shape': 'triangle',
+                'target-arrow-color': '#d35400',
+                'text-margin-y': -14,
+              },
+            },
+            { selector: 'edge.dashed', style: { 'line-style': 'dashed' } },
+            { selector: 'edge.noarrow', style: { 'target-arrow-shape': 'none' } },
+            {
+              selector: 'edge.curved',
+              style: {
+                'curve-style': 'unbundled-bezier',
+                'control-point-distances': 'data(bend)',
+                'control-point-weights': 0.5,
+              },
+            },
+          ],
+          elements: () => {
+            const rows = [
+              ['straight, solid, arrow', '', 0],
+              ['straight, dashed, arrow', 'dashed', 0],
+              ['straight, solid, no arrow', 'noarrow', 0],
+              ['curved, solid, arrow', 'curved', 60],
+              ['curved, dashed, arrow', 'curved dashed', 60],
+              ['strongly curved, solid, arrow', 'curved', 160],
+            ]
+            const elements = []
+            rows.forEach(([label, cls, bend], r) => {
+              ;[
+                [6, -620],
+                [2, -200],
+              ].forEach(([width, x0], c) => {
+                const y = -330 + r * 105 + (bend > 100 ? 60 : 0)
+                const s = `s-${r}-${c}`
+                const t = `t-${r}-${c}`
+                elements.push(
+                  { data: { id: s, label: 'S', colour: '#555' }, position: { x: x0, y }, classes: 'entity' },
+                  { data: { id: t, label: 'T', colour: '#999' }, position: { x: x0 + 340, y }, classes: 'entity' },
+                  {
+                    data: { id: `e-${r}-${c}`, source: s, target: t, label: `${label}, ${width} px`, width, bend },
+                    classes: `parts ${cls}`,
+                  },
+                )
+              })
+            })
+            // Edges that do not go left to right: the first colour must stay at the source.
+            // The edge from top to bottom has no label, because a label covers its middle part.
+            const extra = [
+              ['right to left', { x: 560, y: -330 }, { x: 260, y: -330 }, ''],
+              ['', { x: 300, y: -240 }, { x: 300, y: 40 }, ''],
+              ['sloped, dashed', { x: 380, y: -240 }, { x: 600, y: 40 }, 'dashed'],
+              ['sloped up, curved', { x: 300, y: 300 }, { x: 600, y: 120 }, 'curved'],
+            ]
+            extra.forEach(([label, ps, pt, cls], i) => {
+              elements.push(
+                { data: { id: `xs-${i}`, label: 'S', colour: '#555' }, position: ps, classes: 'entity' },
+                { data: { id: `xt-${i}`, label: 'T', colour: '#999' }, position: pt, classes: 'entity' },
+                {
+                  data: { id: `xe-${i}`, source: `xs-${i}`, target: `xt-${i}`, label, width: 6, bend: 60 },
+                  classes: `parts ${cls}`,
+                },
+              )
+            })
+            return elements
+          },
+        },
+        '6': {
+          title:
+            'Question 6. A frame inside a frame. An edge from a plain node to a frame that is not its parent. An edge from a frame to the frame inside it.',
+          zoom: 1,
+          elements: () => {
+            const n = (id, x, y, parent, colour = '#2980b9') => ({
+              data: { id, label: id, colour, parent },
+              position: { x, y },
+              classes: 'entity',
+            })
+            return [
+              { data: { id: 'guild', label: '公會（外框）' }, classes: 'frame' },
+              { data: { id: 'shop', label: '商店（內框）', parent: 'guild' }, classes: 'frame nested' },
+              { data: { id: 'house', label: '家族' }, classes: 'frame' },
+              n('己', -260, -60, 'guild'),
+              n('戊', -260, 60, 'guild'),
+              n('乙', -90, -40, 'shop', '#d35400'),
+              n('庚', -90, 60, 'shop', '#d35400'),
+              n('甲', 240, -40, 'house', '#27ae60'),
+              n('丁', 240, 70, 'house', '#27ae60'),
+              n('丙', 60, 230, undefined, '#555'),
+              {
+                data: { id: 'e1', source: '丙', target: 'shop', label: '成員（已離開）' },
+                classes: 'arrow',
+              },
+              {
+                data: { id: 'e2', source: 'guild', target: 'shop', label: '合作' },
+                classes: params.has('straight') ? 'straight' : '',
+              },
+              { data: { id: 'e3', source: '甲', target: 'guild', label: '成員' }, classes: 'arrow' },
+              { data: { id: 'e4', source: '戊', target: 'shop', label: '欠債' }, classes: 'arrow' },
+            ]
+          },
+        },
+      }
+
+      /** Question 7: an anchor frame with direct members and one nested frame. */
+      function anchorFrame(direct, nested, mode) {
+        const slots = direct + nested
+        const entity = (id, pos, parent, colour) => ({
+          data: { id, label: id, colour, parent },
+          position: pos,
+          classes: 'entity',
+        })
+        const elements = [
+          { data: { id: 'guild', label: '公會（錨點框）' }, classes: 'frame' },
+          { data: { id: 'shop', label: '商店（內框）', parent: 'guild' }, classes: 'frame nested' },
+        ]
+        if (mode === 'plan') {
+          // Task 11, rule 4: every slot on one circle.
+          const radius = slots === 1 ? 0 : MIN_NODE_GAP / 2 / Math.sin(Math.PI / slots)
+          for (let i = 0; i < slots; i++) {
+            const isDirect = i < direct
+            elements.push(
+              entity(
+                isDirect ? `直${i + 1}` : `內${i - direct + 1}`,
+                onCircle(radius, i / slots),
+                isDirect ? 'guild' : 'shop',
+                isDirect ? '#2980b9' : '#d35400',
+              ),
+            )
+          }
+        } else if (mode === 'gap') {
+          // Way A: one circle, with one empty slot on each side of the nested frame.
+          const all = slots + 2
+          const radius = MIN_NODE_GAP / 2 / Math.sin(Math.PI / all)
+          // Turn the circle so that the direct members are centred at the top.
+          const turn0 = -(direct - 1) / 2 / all
+          for (let i = 0; i < direct; i++) {
+            elements.push(entity(`直${i + 1}`, onCircle(radius, turn0 + i / all), 'guild', '#2980b9'))
+          }
+          for (let i = 0; i < nested; i++) {
+            elements.push(
+              entity(`內${i + 1}`, onCircle(radius, turn0 + (direct + 1 + i) / all), 'shop', '#d35400'),
+            )
+          }
+        } else if (mode === 'own-circle') {
+          // Way B: the nested frame has a circle of its own. The direct members sit in a
+          // row above it.
+          const inner = nested === 1 ? 0 : MIN_NODE_GAP / 2 / Math.sin(Math.PI / nested)
+          const frameHalf = inner + 20 + 14 // node radius and frame padding
+          const label = 22
+          const rowY = -(frameHalf + label + MIN_NODE_GAP / 2)
+          for (let i = 0; i < direct; i++) {
+            elements.push(
+              entity(
+                `直${i + 1}`,
+                { x: (i - (direct - 1) / 2) * MIN_NODE_GAP, y: rowY },
+                'guild',
+                '#2980b9',
+              ),
+            )
+          }
+          for (let i = 0; i < nested; i++) {
+            elements.push(entity(`內${i + 1}`, onCircle(inner, i / nested), 'shop', '#d35400'))
+          }
+        }
+        return elements
+      }
+
+      const q7 = (id, direct, nested, mode, title) => {
+        scenes[id] = { title, zoom: 1.6, elements: () => anchorFrame(direct, nested, mode) }
+      }
+      q7('7a', 2, 6, 'plan', 'Question 7. 2 direct members and a nested frame with 6 nodes, on one circle (radius 117.6).')
+      q7('7b', 2, 2, 'plan', 'Question 7. 2 direct members and a nested frame with 2 nodes, on one circle (GR-26).')
+      q7('7c', 2, 6, 'gap', 'Question 7, way A. One circle of 10 slots: one empty slot on each side of the nested frame.')
+      q7('7d', 2, 6, 'own-circle', 'Question 7, way B. The nested frame has its own circle. The direct members sit in a row above it.')
+      q7('7e', 2, 2, 'own-circle', 'Question 7, way B, with 2 + 2 slots.')
+      q7('7f', 2, 2, 'gap', 'Question 7, way A, with 2 + 2 slots.')
+
+      const current = scenes[scene] ?? scenes['0']
+      document.getElementById('title').textContent = current.title
+      document.getElementById('nav').innerHTML = Object.keys(scenes)
+        .map((key) => `<a href="?q=${key}">${key}</a>`)
+        .join(' ')
+      if (params.has('shot')) document.getElementById('nav').remove()
+
+      const cy = cytoscape({
+        container: document.getElementById('cy'),
+        elements: current.elements(),
+        layout: { name: 'preset' },
+        style: [...baseStyle, ...(current.style ?? [])],
+      })
+      if (current.zoom) {
+        cy.zoom(current.zoom)
+        cy.center()
+      } else {
+        cy.fit(undefined, 60)
+      }
+      const log = (text) => {
+        document.getElementById('log').textContent = text
+      }
+      // Print the box of each frame and each node. The README quotes these numbers.
+      if (params.has('boxes')) {
+        log(
+          cy
+            .nodes()
+            .map((node) => {
+              const b = node.boundingBox({ includeLabels: false, includeOverlays: false })
+              return `${node.id()}: x ${b.x1.toFixed(1)} to ${b.x2.toFixed(1)}, y ${b.y1.toFixed(1)} to ${b.y2.toFixed(1)}`
+            })
+            .join('\n'),
+        )
+      }
+      current.after?.(cy, log)
+      window.cy = cy
+    </script>
+  </body>
+</html>
