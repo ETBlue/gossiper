@@ -171,6 +171,7 @@ src/
     computeLevels.ts               visible + anchor -> level per node (pure)
     computed.ts                    interaction strength, importance (pure)
     computeLayout.ts               levels + groups -> positions and frame shapes (pure)
+    searchVisible.ts               visible + typed text -> the entities and groups found (pure)
   graph/
     buildElements.ts               view + layout + settings -> Cytoscape elements (pure)
     framePath.ts                   frame shape -> SVG path, and the frame under a point (pure)
@@ -183,7 +184,9 @@ src/
   ui/
     App.tsx, TopBar.tsx, SpoilerNotice.tsx, Panel.tsx, NodePanel.tsx, LinePanel.tsx, GroupPanel.tsx
     ClaimRow.tsx, strings.ts, app.css
-    devView.ts                     settings from the address, for the development server only, until Task 15. Not in the built app.
+    panelData.ts                   visible -> what each panel lists (pure)
+    testUniverse.ts, panelTestTools.tsx   helpers for tests only
+    devView.ts                     `demo` in the address, for screenshots. Development server only, not in the built app.
   loadSnapshot.ts
   main.tsx
 ```

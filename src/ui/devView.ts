@@ -1,57 +1,48 @@
-import type { LineMode } from '../graph/buildElements'
-import type { GroupKind, NodeRef } from '../model/draft'
-import type { GroupBy } from '../view/computeLayout'
-import type { Anchor, Depth } from '../view/computeLevels'
+import type { NodeRef } from '../model/draft'
 import type { Visible, VisibleClaim, VisibleNode } from '../view/selectVisible'
-import type { Viewer } from '../view/viewer'
 
 /**
- * Settings from the address, for the development server only. The app has no controls
- * yet, so this is how a person or a screenshot script chooses a view. Task 15 replaces
- * it with the real settings. The keys `a`, `d`, `m`, `g` and `s` are spelled as Task 15
- * spells them. `l` (the reader's limit) and `demo` exist only here: a real link never
- * holds the reader's limit.
+ * Tools for the development server only. The built app does not hold this file.
+ *
+ * The real settings are in `src/state/settings.ts`, and the reader's limit is in
+ * `src/state/readerLimit.ts`. One key of the address exists only here, `demo`, for
+ * screenshots of what the test universe cannot show:
+ *
+ * - `demo=forty` shows a hand-made map of 40 nodes in place of the snapshot.
+ * - `demo=group-fact` adds one fact about every visible group of kind `company`.
+ *   The test universe has no fact about a group.
  */
 export type DevView = {
-  anchor?: Anchor
-  depth?: Depth
-  lineMode?: LineMode
-  groupBy?: GroupBy
-  selected?: string
-  limit?: Viewer['limit']
-  /** `forty`: a hand-made map of 40 nodes in 3 frames, in place of the snapshot. */
   demo?: string
 }
 
-const GROUP_KINDS: GroupKind[] = [
-  'family', 'company', 'temple', 'duchy', 'noble-rank', 'retainers', 'faction', 'other',
-]
-
-function refOf(key: string): NodeRef | undefined {
-  const [type, id] = key.split(':')
-  return (type === 'entity' || type === 'group') && id ? { type, id } : undefined
+export function readDevView(search: string): DevView {
+  const demo = new URLSearchParams(search).get('demo')
+  return demo ? { demo } : {}
 }
 
-export function readDevView(search: string): DevView {
-  const params = new URLSearchParams(search)
-  const view: DevView = {}
-  const [first, second] = (params.get('a') ?? '').split('~').map(refOf)
-  if (first && second) view.anchor = { type: 'pair', a: first, b: second }
-  else if (first) view.anchor = { type: 'node', ref: first }
-  const depth = params.get('d')
-  if (depth === 'all') view.depth = 'all'
-  else if (depth === '1' || depth === '2' || depth === '3') view.depth = Number(depth) as Depth
-  const mode = params.get('m')
-  if (mode === 'single' || mode === 'multiple') view.lineMode = mode
-  const groupBy = params.get('g')
-  if (groupBy === 'none' || GROUP_KINDS.includes(groupBy as GroupKind)) view.groupBy = groupBy as GroupBy
-  const selected = params.get('s')
-  if (selected) view.selected = selected
-  const limit = params.get('l')
-  if (limit !== null && /^\d+$/.test(limit)) view.limit = Number(limit)
-  const demo = params.get('demo')
-  if (demo) view.demo = demo
-  return view
+/** The visible records, with one more fact about every group of kind `company`. */
+export function withGroupFact(visible: Visible): Visible {
+  const template = visible.claims[0]
+  if (!template) return visible
+  const facts = visible.nodes
+    .filter((node) => node.type === 'group' && node.kind === 'company')
+    .map((group): VisibleClaim => ({
+      id: `demo-fact-${group.id}`,
+      from: { type: 'group', id: group.id },
+      direction: 'none',
+      kind: 'fact',
+      label: { 'zh-TW': '開業一百年的老字號' },
+      timeBasis: 'stated',
+      eventIds: [],
+      learnAt: template.learnAt,
+      knownBy: [],
+      certainty: 'canon',
+      sources: template.sources,
+      ended: false,
+      private: false,
+    }))
+  return { ...visible, claims: [...visible.claims, ...facts] }
 }
 
 /**

@@ -1,58 +1,70 @@
+import { strings } from '../ui/strings'
 import { FAN_STEP, type Part } from './buildElements'
 
 /**
  * The looks of the map (design 4.2). This file does not import Cytoscape: it gives plain
  * values, and `GraphCanvas` hands them to Cytoscape.
  *
- * These colours are placeholders. Task 16 chooses the real ones.
+ * The colours follow the direction in `src/ui/app.css`: cool paper and ink. A line
+ * colour is never the only sign. The label of the line, the legend and the line panel
+ * say the same thing in words. Red and green are not used at the same lightness: the
+ * green of `family` is a blue green, and the red of `romance` is a rose.
  */
 
-const RED = '#d64545'
-const GREEN = '#2e9e5b'
+const ROSE = '#cf3a5e'
+const GREEN = '#0f9d74'
 const BLUE_FRIENDSHIP = '#2f7fd6'
-const BLUE_LOYALTY = '#1d4f91'
-const BLUE_MENTOR = '#5aa9e6'
-const BLUE_EMPLOYMENT = '#6c7fd8'
-const BLACK = '#111111'
-const DARK_GREY = '#555555'
+const BLUE_LOYALTY = '#1d3f91'
+const BLUE_MENTOR = '#56b4e9'
+const BLUE_EMPLOYMENT = '#6c6fd8'
+const INK = '#1b2333'
+const DARK_GREY = '#5a6272'
 const ORANGE = '#e08a1e'
 const PURPLE = '#8e44ad'
 const BROWN = '#8d5a2b'
-const TEAL = '#14897c'
-const OLIVE = '#7d7a1f'
-const QUIET = '#b9a98c'
+const MUSTARD = '#b89b00'
+const OLIVE = '#6b6e23'
+/** A membership line is quiet: the individual view has many of them. */
+const QUIET = '#b5a58a'
 const PINK = '#d6409f'
 
 /** The colour of a part whose claims have all ended, and of a line that has ended. */
-export const ENDED_GREY = '#b0b0b0'
+export const ENDED_GREY = '#aab0ba'
 
 /** Colour key -> colour. */
 export const COLORS: Record<string, string> = {
-  'rel-romance': RED,
+  'rel-romance': ROSE,
   'rel-family': GREEN,
   'rel-friendship': BLUE_FRIENDSHIP,
   'rel-loyalty': BLUE_LOYALTY,
   'rel-mentor': BLUE_MENTOR,
   'rel-employment': BLUE_EMPLOYMENT,
-  'rel-rivalry': BLACK,
+  'rel-rivalry': INK,
   'rel-other': DARK_GREY,
   'kind-address': ORANGE,
   'kind-thought': PURPLE,
   'kind-debt': BROWN,
-  'kind-belief': TEAL,
+  'kind-belief': MUSTARD,
   'kind-other': OLIVE,
   'kind-membership': QUIET,
   'kind-same-person': PINK,
 }
 
-export const FRAME_COLOR = '#8a6d3b'
-export const FRAME_FILL = '#f6efe0'
-export const SELECTED_COLOR = '#e67e22'
-const NODE_FILL = '#e8eef5'
-const NODE_BORDER = '#4a5a70'
-const GROUP_FILL = '#f5ecd9'
-const TEXT = '#222222'
-const PAPER = '#ffffff'
+/** The outline and the name of a frame, and the border of a plain group node. */
+export const FRAME_COLOR = '#55648f'
+export const FRAME_FILL = '#e4e9f4'
+/** The yellow of the bookmark, a little darker so that it shows on the paper. */
+export const SELECTED_COLOR = '#d9960a'
+const NODE_FILL = '#ffffff'
+const NODE_BORDER = '#4d586b'
+const GROUP_FILL = '#e8edf8'
+/** The same as `--ink` in app.css. */
+const TEXT = '#1b2333'
+/** The same as `--paper` in app.css: the background of the map. */
+const PAPER = '#f3f5f7'
+const FONT = '"PingFang TC", "Noto Sans TC", "Microsoft JhengHei", "Heiti TC", system-ui, sans-serif'
+/** The width that the text of an empty anchor group wraps to. */
+const EMPTY_TEXT_WIDTH = 220
 /** A line that holds only memberships is thinner than every other line. */
 const MEMBERSHIP_WIDTH = 1
 
@@ -123,6 +135,7 @@ export const stylesheet: StyleRule[] = [
       height: 'data(size)',
       label: 'data(label)',
       color: TEXT,
+      'font-family': FONT,
       'font-size': 13,
       'text-valign': 'bottom',
       'text-margin-y': 3,
@@ -164,6 +177,17 @@ export const stylesheet: StyleRule[] = [
     selector: 'node.frame.anchor',
     style: { 'border-width': (element) => (isBox(element) ? 0 : 2.5), 'font-weight': 'bold' },
   },
+  // An anchor group with no current member that the reader may see: the text under the
+  // name says so. It is one text, true in both cases (design 4.3).
+  {
+    selector: 'node.empty',
+    style: {
+      label: (element) => `${String(element.data('label') ?? '')}\n${strings.emptyGroup}`,
+      'text-wrap': 'wrap',
+      'text-max-width': EMPTY_TEXT_WIDTH,
+      'line-height': 1.5,
+    },
+  },
   { selector: 'node.selected', style: { 'border-color': SELECTED_COLOR, 'border-width': 4 } },
   {
     selector: 'edge',
@@ -178,6 +202,7 @@ export const stylesheet: StyleRule[] = [
       },
       label: 'data(label)',
       color: TEXT,
+      'font-family': FONT,
       'font-size': 11,
       // The label is level, on a solid background, so it reads the same on every line.
       // It sits just above the middle of the line. On the line it would hide a coloured part.
