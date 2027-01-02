@@ -24,6 +24,21 @@ point to it.
 **Milestone:** v0.1.0 — Map Prototype (number 1). This plan covers design steps 1 and 2.
 Steps 3, 3b and 4 get their own plan after the map from this plan has been looked at.
 
+**Changed by PR #7 (2027-01-01).** The owner changed the model after PR C was merged:
+
+| Change | Detail |
+|---|---|
+| A group is a node | A group is a node like an entity. It has its own level, and it is always drawn when it is on the map. |
+| No parent field | `Group` has no `parentId`. A child group is joined to its parent group by a claim of kind `membership`, from the child to the parent. |
+| One rule for levels | Every visible claim that has two ends and has not ended is one step. A membership is one step too. The members of an anchor group are level 1. |
+| Two views | `groupBy: 'none'` is the individual view: every group on the map is a plain node with membership lines. `groupBy` of one kind is the framed view: the groups of that kind are frames. |
+| A group in claims | A group can be the `from` or the `to` of every kind of claim, like an entity. A `fact` can be about a group. Two rules stay: a membership goes to a group, and a `same-person` claim joins two entities. |
+| A group inside a group in the test universe | `member-shop-guild`: `shop` is part of `guild`, learned at `p1v2`. The test universe has 29 claims now. |
+
+PR #7 changed the code of Tasks 3, 4, 5, 8 and 9. The texts of Tasks 3 to 10 below carry
+a note "Changed by PR #7" where they were changed. Tasks 11 to 19 are written for the new
+rules.
+
 ---
 
 ## Rules for everyone who works on this plan
@@ -106,6 +121,9 @@ level and is not drawn.
 - The profile page (step 4)
 - Folding crowded groups, small screens, the list view (step 8)
 - Point-of-view mode for a character, the version selector, fan stories
+- Merged frames: a frame as one box without its members (design 4.8)
+- The optional "reader learns at" of a period (step 3, design 3.4). Every period is
+  visible in this plan.
 - Deploying the app anywhere
 
 ## Pull requests
@@ -271,6 +289,7 @@ Model rules that come from the design. Every task in this PR follows them.
 | Time basis | Name bounds (`usedFrom`, `usedUntil`) and `since` have no mark. A claim, an event and an order link have `timeBasis`: `stated` or `estimated`. Missing means `stated`. Reading order is never used as in-world time. An event is undated only when it has no `date`, no `periodId` and no order link. | 3.4 |
 | Computed version info | An entity and a group store no `learnAt` and no `appliesTo`. `buildSnapshot` computes both from their names: learned at the earliest position of a name, and in every version where a name applies. | 3.1, 3.7 |
 | Direction by kind | Only `relationship` and `other` store `direction`. Every other kind has a fixed direction. A feeling on both sides is two claims. | 3.2 |
+| Groups are nodes (changed by PR #7) | A group is a node like an entity. It has no `parentId`. A child group is joined to its parent group by a claim of kind `membership` from the child to the parent, with its own start, end and `learnAt`. Every visible claim with two ends that has not ended is one step for levels, whatever its kind and its ends. | 3.1, 3.5 |
 | Group names | A group has no plain `name` field. Its names are `Name` records with `owner` set to the group. So a group has names over time, and a group with no visible main name is not visible. | 3.1, 3.3 |
 
 ### Task 3: draft schema
@@ -430,11 +449,16 @@ Model rules that come from the design. Every task in this PR follows them.
     'family', 'company', 'temple', 'duchy', 'noble-rank', 'retainers', 'faction', 'other',
   ])
 
-  /** A group has no name field. Its names are Name records, as for an entity. */
+  /**
+   * A group is a node, like an entity. It has no name field. Its names are Name records.
+   * Changed by PR #7: it has no `parentId`. A child group is joined to its parent group
+   * by a claim of kind "membership", from the child to the parent.
+   * A draft that still writes `parentId` does not parse, and the message names the fix.
+   */
   export const Group = z.object({
     id: Id,
     kind: GroupKind,
-    parentId: Id.optional(),
+    parentId: z.never({ error: 'a group has no "parentId". Write a membership claim ...' }).optional(),
   })
 
   export const ClaimKind = z.enum([
@@ -454,7 +478,7 @@ Model rules that come from the design. Every task in this PR follows them.
     /**
      * Only for the kinds "relationship" and "other". The kind decides every other case:
      * address, thought, debt, belief are one-way; same-person is mutual;
-     * membership goes from entity to group; fact has none.
+     * membership goes from the member (an entity or a group) to the group; fact has none.
      */
     direction: z.enum(['one-way', 'mutual']).optional(),
     kind: ClaimKind,
@@ -565,7 +589,7 @@ export function checkDraft(draft: DraftUniverse): DraftProblem[]
   | `DC-07` | `duplicate-id` | Two records of any kind share an id |
   | `VR-08` | `no-reference-version` | Not exactly one version has `isReference: true` |
   | `VR-08` | `no-default-version` | Not exactly one version has `isDefault: true` |
-  | `DC-08` | `unknown-ref` | A `NodeRef`, `sourceId`, `eventIds` item, `periodId`, `parentId`, a time bound's event or period id, knower id, `appliesTo` item, order link event id, or `defaultAnchor` points to a record that does not exist |
+  | `DC-08` | `unknown-ref` | A `NodeRef`, `sourceId`, `eventIds` item, `periodId`, the `parentId` of a period, a time bound's event or period id, knower id, `appliesTo` item, order link event id, or `defaultAnchor` points to a record that does not exist |
   | `DC-17` | `unknown-ref` | An event participant is a group ref that points to a group that does not exist. The same event with two groups that exist gives no problem. |
   | `DC-08` | `unknown-step` | A value of `learnAt`, of `truthLearnAt`, or of a time bound's `learnAt` is not a step id of that version. Or a `stepTable` value, or a `stepId` of a source reference, is not a step id of the reference version. |
   | `VR-10` | `no-reference-learn-at` | A `learnAt` has no value for the reference version, and the record applies to the reference version (its `appliesTo` is empty or holds the reference version) |
@@ -574,11 +598,12 @@ export function checkDraft(draft: DraftUniverse): DraftProblem[]
   | `VR-20` | `learn-at-not-applied` | A `learnAt`, a `truthLearnAt` or a time bound's `learnAt` has a value for a version that is not in the record's non-empty `appliesTo`. Added during PR B. |
   | `VR-11` | `step-table-gap` | A step of a version that is not the reference has no `stepTable` entry. Every such step is flagged, one problem per step. It does not matter whether a record needs it. |
   | `DC-09` | `no-main-name` | An entity or a group has no name of kind `main`. This also covers an entity or a group with no name at all. `buildSnapshot` needs at least one name to compute `learnAt`. |
-  | `GR-07` | `membership-shape` | A claim of kind `membership` is not entity -> group |
+  | `GR-07` | `membership-shape` | Changed by PR #7. The `to` of a claim of kind `membership` is not a group. The `from` is an entity or a child group. |
+  | `GR-18` | (no problem) | Added by PR #7. A membership from a group to a group is valid. It joins a child group to its parent group. |
   | `SM-07` | `same-person-shape` | A claim of kind `same-person` is not entity <-> entity |
-  | `DC-06` | `fact-shape` | The `from` of a claim of kind `fact` is not an entity |
+  | `DC-06` | (no problem) | Changed by PR #7. A claim of kind `fact` whose `from` is a group is valid. The problem `fact-shape` is gone: a fact can be about an entity or about a group. |
   | `DC-10` | `self-claim` | A claim's `from` and `to` are the same node |
-  | `DC-11` | `group-cycle` | `parentId` of groups or periods forms a loop |
+  | `DC-11` | `group-cycle` | Changed by PR #7. The `parentId` of periods forms a loop. Or group memberships form a loop of groups: each group is a member of the next. Only a membership with no `happensUntil` counts, and the check looks at one version at a time. So a loop where one membership has an end, or where the memberships are in two different versions, is not flagged. |
   | `DC-18` | `known-by-not-applied` | A `knownBy` entry's own `appliesTo` names a version that is not in its record's non-empty `appliesTo`. Added during PR B. |
   | `DC-19` | `learned-before-its-node` | A claim or an event is learned, in a version it is in, before an entity or a group that it names (`from`, `to`, a participant), or the node is not in that version. A node is learned where its first name is learned. The same position is fine. One problem per record, node and version. It runs only when no other check finds a problem. Added during PR B. |
   | `DC-20` | `self-order-link` | An order link has the same event as `a` and as `b`. Added during PR B. |
@@ -741,6 +766,9 @@ below, the universe has 16 names.
 **Groups: 5.** Each has a name of kind `main` with id `name-<group id>`, learned at
 `p1v1`. So every group is learned at `p1v1`. `guild` has a second main name,
 `name-guild-new`, learned at `p1v2`. A group has no plain `name` field.
+One group is inside another group (added by PR #7): `shop` is part of `guild`, by the
+claim `member-shop-guild`. Both are companies, and each has members of its own. The claim
+is learned at `p1v2`, so at limit 0 the reader does not know it yet.
 
 | Id | Kind | Main name |
 |---|---|---|
@@ -772,7 +800,7 @@ Every event except `ev-undated` and `ev-adoption` has a `date`. Every record exc
 
 **Order links: 1.** `order-leave`.
 
-**Claims: 28.** Only relationships have a `direction` in the data ("mutual" or "one-way"
+**Claims: 29.** Only relationships have a `direction` in the data ("mutual" or "one-way"
 in the tables). For every other kind the tables show the direction that the kind gives,
 and the data has no `direction` field. "Learned at" is the `novel` step. `knownBy` is empty unless the table says
 something else.
@@ -785,8 +813,8 @@ Ties between entities:
 | `rel-yi-bing` | relationship, friendship, mutual | `yi`, `bing` | `p1v1` | |
 | `rel-bing-ding` | relationship, mentor, mutual | `bing`, `ding` | `p1v1` | |
 | `rel-ding-wu` | relationship, family, mutual | `ding`, `wu` | `p1v1` | |
-| `claim-ended` | relationship, employment, mutual | `wu`, `ji` | `p1v1` | `happensUntil` is event `ev-leave`, which is learned at `p1v2`. `knownBy`: group `guild`. It is the only tie of `ji` before `p2v2`. |
-| `claim-late` | relationship, friendship, mutual | `jia`, `ji` | `p2v2` | Certainty `author`. It makes `ji` level 1 from `jia`. Without it `ji` is level 5 at limit 0, and has no level at limits 1 and 2, because `claim-ended` has ended then. |
+| `claim-ended` | relationship, employment, mutual | `wu`, `ji` | `p1v1` | `happensUntil` is event `ev-leave`, which is learned at `p1v2`. `knownBy`: group `guild`. Before `p2v2` it is the only claim of `ji` besides `member-ji-guild`. |
+| `claim-late` | relationship, friendship, mutual | `jia`, `ji` | `p2v2` | Certainty `author`. It makes `ji` level 1 from `jia`. Without it `ji` is level 4 at limits 0, 1 and 2, through `guild`. |
 | `claim-mask-jia` | relationship, rivalry, one-way | `mask` -> `jia` | `p1v1` | The only tie of `mask` before `p2v2` |
 | `same-xin-mask` | same-person, mutual | `xin`, `mask` | `p2v2` | `knownBy`: entity `jia`, since `ev-reveal`. |
 | `rel-mask-ji` | relationship, loyalty, mutual | `mask`, `ji` | `p2v2` | `knownBy`: entity `mask` and entity `ji`, no `since`. It is the only claim between the two. So its line is private (dashed) in both line modes. From `p2v2` both are level 1 from `jia`, so it changes no level. |
@@ -812,6 +840,7 @@ Other claims:
 | `member-wu-guild` | membership | `wu` -> `guild` | `p1v1` | |
 | `member-ji-guild` | membership | `ji` -> `guild` | `p1v1` | |
 | `member-geng-shop` | membership | `geng` -> `shop` | `p1v2` | |
+| `member-shop-guild` | membership | group `shop` -> group `guild` | `p1v2` | Added by PR #7. A group inside a group. `claim-group-group` already joins the same two groups, so this claim changes no level. |
 
 Every record has certainty `canon`, except `claim-late` (`author`) and
 `thought-yi-jia-neg` (`implied`). One `knownBy` entry has a certainty of its own: the
@@ -830,23 +859,26 @@ Every record has certainty `canon`, except `claim-late` (`author`) and
 
 | Fact | Why |
 |---|---|
-| The chain `jia`–`yi`–`bing`–`ding`–`wu`–`ji` gives levels 0 to 5 from `jia` at limit 0 | Each depth adds one entity |
-| At limits 1 and 2 the chain stops at `wu` (level 4), and `ji` has no level | The reader has learned `ev-leave`, so `claim-ended` has ended. An ended claim is not a tie. |
-| At limit 3 and at `'all'`, from `jia`: `yi` 1, `mask` 1, `ji` 1, `bing` 2, `xin` 2, `ding` 3, `wu` 4 | `wu` is not 2: its tie to `ji` has ended |
+| Changed by PR #7: the rows about levels. A group is a node now, and a membership is one step. | Design 3.5 |
+| Limit 0, from `jia`: `yi` 1, `mask` 1, `house-a` 1, `bing` 2, `shop` 2, `ding` 3, `guild` 3, `wu` 4, `ji` 4, `house-b` 4 | `ji` is 4 through `guild`: `jia`, `yi`, `shop`, `guild`, `ji`. `claim-group-group` joins `shop` and `guild`. |
+| Limit 1: the same, and `geng` 3 | `geng` is learned at `p1v2`. It is one step from `shop`. `claim-ended` has ended, but `ji` stays 4 through `guild`. |
+| Limit 2: the same, and `temple` 3 | `bing` has moved to `temple`. `member-bing-shop` has ended, but `shop` stays 2 through `yi`. |
+| Limit 3 and `'all'`: `yi` 1, `ji` 1, `mask` 1, `house-a` 1, `bing` 2, `xin` 2, `shop` 2, `guild` 2, `ding` 3, `wu` 3, `geng` 3, `temple` 3, `house-b` 4 | `claim-late` makes `ji` 1. So `guild` is 2 and `wu` is 3. `wu` is not 2: `claim-ended` has ended. |
 | `mask` is level 1 from `jia` at every limit | `claim-mask-jia` is learned at `p1v1` |
-| `xin` has no tie before `p2v2`. From `p2v2` it is level 2 from `jia`. | `same-xin-mask` counts as a normal tie |
-| `geng` never has a level from `jia` | It has only a membership |
+| `xin` has no claim before `p2v2`, so it has no level. From `p2v2` it is level 2 from `jia`. | `same-xin-mask` counts as a normal tie |
+| `temple` has no claim before `p2v1`, so it has no level at limits 0 and 1 | `member-bing-temple` is learned at `p2v1` |
+| With anchor `jia` and depth 2, limit `'all'`: 6 entities (`jia`, `yi`, `ji`, `mask`, `bing`, `xin`) and 3 groups (`house-a`, `shop`, `guild`) are on the map | `geng` is level 3 and is past the depth |
 | `fact-bing`, `same-xin-mask`, `rel-private` and `rel-mask-ji` are private. No other claim is. | Their `knownBy` lists only entities |
-| Visible claims in `novel`: 20 at limit 0, 24 at limit 1, 25 at limit 2, 28 at limit 3 and at `'all'` | 20 are learned at `p1v1`, 4 at `p1v2`, 1 at `p2v1`, 3 at `p2v2` |
+| Visible claims in `novel`: 20 at limit 0, 25 at limit 1, 26 at limit 2, 29 at limit 3 and at `'all'` | 20 are learned at `p1v1`, 5 at `p1v2`, 1 at `p2v1`, 3 at `p2v2` |
 | `jia` and `yi` share 1 visible event at limit 1, and 3 from limit 2 | `ev-swap-1`, then `ev-swap-2` and `ev-adoption` |
-| `comic` has 24 claims | `claim-late`, `same-xin-mask` and `rel-mask-ji` are learned at `p2v2`, so they have no position in `comic`. `claim-novel-only` applies to `novel` only. 28 - 4 = 24. |
+| `comic` has 25 claims | `claim-late`, `same-xin-mask` and `rel-mask-ji` are learned at `p2v2`, so they have no position in `comic`. `claim-novel-only` applies to `novel` only. 29 - 4 = 25. |
 
 - [ ] **Step 1.** Write `data/test-universe/index.test.ts`:
 
   | Case ID | Case | Expected |
   |---|---|---|
   | `DC-14` | `DraftUniverse.parse` on the data, then `checkDraft` | parses, and `checkDraft` returns `[]` |
-  | `DC-14` | `buildSnapshot` | does not throw. The snapshot has 9 entities, 5 groups, 16 names, 28 claims, 8 events, 1 period, 1 order link. |
+  | `DC-14` | `buildSnapshot` | does not throw. The snapshot has 9 entities, 5 groups, 16 names, 29 claims, 8 events, 1 period, 1 order link. |
   | `TM-12` | The snapshot | `ev-adoption.timeBasis` is `'estimated'`. `ev-swap-1.timeBasis` is `'stated'`. |
   | `DC-14` | Every id in the tables above | exists in the snapshot |
   | `NM-10` | The snapshot | `geng.learnAt.novel` is 1. `jia.learnAt.novel` is 0. `guild.learnAt.novel` is 0, from `name-guild`, not from `name-guild-new`. |
@@ -863,7 +895,7 @@ Every record has certainty `canon`, except `claim-late` (`author`) and
   `<id>: <n> entities, <n> claims, <n> events`. On a problem, print each `DraftProblem` on
   its own line and exit 1.
 - [ ] **Step 6.** Run `pnpm build:snapshots`. Expected:
-  `test-universe: 9 entities, 28 claims, 8 events` and exit 0.
+  `test-universe: 9 entities, 29 claims, 8 events` and exit 0.
 - [ ] **Step 7.** Commit: `feat(data): add the test universe and the snapshot script`.
 
 ### Task 7: edge case check
@@ -993,7 +1025,8 @@ export type VisibleName = { id: string; text: TextWithOriginal; kind: NameKind; 
 
 export type VisibleNode =
   | { type: 'entity'; id: string; name: Text; names: VisibleName[] }
-  | { type: 'group'; id: string; name: Text; names: VisibleName[]; kind: GroupKind; parentId?: string }
+  // Changed by PR #7: a group node has no `parentId`. A membership claim joins it to its parent.
+  | { type: 'group'; id: string; name: Text; names: VisibleName[]; kind: GroupKind }
 
 export type VisibleClaim = SnapshotClaim & {
   /** The claim has an end, and the viewer can see that end. */
@@ -1009,7 +1042,8 @@ export type Visible = {
   events: SnapshotEvent[]
   orderLinks: SnapshotOrderLink[]
   /**
-   * entity id -> group ids, from visible membership claims that have not ended.
+   * Changed by PR #7: the key is a member id. The member is an entity or a child group.
+   * member id -> group ids, from visible membership claims that have not ended.
    * In the order the entity joined them: by the claim's learnAt in the viewer's version,
    * then by group id.
    */
@@ -1054,7 +1088,8 @@ Rules:
 10. **Order links.** An order link is in the result when both of its events are in the
     result and its `appliesTo` is empty or has the viewer's version.
 11. **Membership.** The `membership` map uses visible membership claims with
-    `ended: false`. The group ids of one entity are in the order it joined them: by the
+    `ended: false`. The member is an entity or a child group (changed by PR #7). The key
+    is the plain id of the member. The group ids of one member are in the order it joined them: by the
     claim's `learnAt` in the viewer's version, then by group id. This plan has no in-world
     order yet, so "joined first" means "learned first". Step 3 changes this to the in-world
     order of joining (design 4.3).
@@ -1083,8 +1118,8 @@ Rules:
   | `GR-10` | `novel`, limit 0, then limit 1 | The name of group `guild` is 測試公會, then 新公會. At limit 1 `guild.names` has both names, and `name-guild` has `ended: true`. |
   | `TM-01` | `novel`, limit 0, then limit 1, then `'all'` | `claim-ended` has `ended: false`, then `true`, then `true` |
   | `TM-02` | `novel`, limit 1, then limit 2, then `'all'` | `bing`'s membership is `shop` only, then `temple` only, then `temple` only. At limit 1 `member-bing-shop` has `ended: false`. |
-  | `VR-06` | `comic`, `'all'` | `claim-novel-only`, `claim-late`, `same-xin-mask` and `rel-mask-ji` are not in `claims`. 24 claims. |
-  | `SP-01` | `novel`, limit 0, 1, 2, 3, then `'all'` | `claims` has 20, 24, 25, 28, then 28 items |
+  | `VR-06` | `comic`, `'all'` | `claim-novel-only`, `claim-late`, `same-xin-mask` and `rel-mask-ji` are not in `claims`. 25 claims. |
+  | `SP-01` | `novel`, limit 0, 1, 2, 3, then `'all'` | `claims` has 20, 25, 26, 29, then 29 items |
   | `VR-07` | `comic`, limit 0 | `ev-swap-2` is in `events` and `ev-swap-1` is not |
   | `VR-07` | `novel`, limit 1 | `ev-swap-1` is in `events` and `ev-swap-2` is not |
   | `LY-07` | any | Calling twice gives deep equal results |
@@ -1121,50 +1156,61 @@ export function computeLevels(visible: Visible, anchor: Anchor, depth: Depth): M
 export function nodeKey(ref: NodeRef): string
 ```
 
-Rules:
+**Changed by PR #7.** The rules and the table below are the new ones. The old rules
+("a membership is not a tie", "a group takes the lowest level of its members", "the
+members of an anchor group are level 0", "a claim with a group at one end is not a tie")
+are gone.
 
-1. Two entity nodes are neighbours when a visible claim joins them that is not a
-   membership and has `ended: false`. An ended claim is not a tie. A claim whose end the
-   viewer cannot see has `ended: false`, so it still counts. Direction does not matter.
-   An entity with no path of such claims to the anchor gets no level, like any entity
-   with no path. A `same-person` claim counts like any
-   other claim. A `fact` has no `to`, so it joins nobody.
-2. Level 0: the anchor node. For a group anchor, the group and every entity that is a
-   current member of it (from `visible.membership`). For a pair, both nodes, each by the
-   same rule. So a pair of two groups gives level 0 to both groups and to every current
-   member of either group. A pair of an entity and a group gives level 0 to the entity,
-   the group and every current member of the group. The order of `a` and `b` does not
-   matter.
+Rules (design 3.5). There is one rule for every node. An entity and a group are counted
+in the same way.
+
+1. Two nodes are neighbours when a visible claim joins them that has `ended: false`. The
+   kind does not matter: a membership and a `same-person` claim count like any other
+   claim. The two ends do not matter: two entities, an entity and a group, or two groups.
+   Direction does not matter. An ended claim is not a tie. A claim whose end the viewer
+   cannot see has `ended: false`, so it still counts. A `fact` has no `to`, so it joins
+   nobody.
+2. Level 0: the anchor node. For a pair, both nodes. Nothing else is level 0. So the
+   members of an anchor group are level 1. The order of `a` and `b` does not matter.
 3. Levels come from a breadth-first search over neighbours, starting from the level 0
-   entity nodes.
-4. A group gets the lowest level of its members that are in the result. A group with no
-   member in the result is left out, unless it is the anchor.
-5. A claim between two groups does not make their members neighbours.
-6. If the anchor is not a visible node, the result is empty. For a pair: if one of the
+   nodes. A node with no path to the anchor gets no level. A node beyond the depth is
+   left out.
+4. If the anchor is not a visible node, the result is empty. For a pair: if one of the
    two nodes is not visible, the result is empty.
+
+`computeLevels` does not read `visible.membership`. It reads only `visible.claims`.
 
 - [ ] **Step 1.** Write failing tests with the test universe, viewer `novel`:
 
   | Case ID | Limit | Anchor | Depth | Expected |
   |---|---|---|---|---|
-  | `LY-01` | 0 | `jia` | 1 | Entities: `jia` 0, `yi` 1, `mask` 1. Nothing else. Not `bing`, not `xin`. |
-  | `GR-05` | 0 | `jia` | 1 | Groups: `house-a` 0 (members `jia` and `yi`), `shop` 1 (member `yi`). `house-b`, `guild` and `temple` are left out. |
-  | `LY-01` | 0 | `jia` | 2 | adds `bing` 2 |
-  | `LY-02` | 0 | `jia` | `'all'` | `ding` 3, `wu` 4, `ji` 5. `xin` is left out (no tie). `geng` is left out (not visible). |
-  | `GR-04` | 0 | `jia` | `'all'` | A second test, with its own ID: `wu` is 4, not 2. `claim-group-group` joins `shop` and `guild`, and it does not join `yi` and `wu`. |
-  | `LY-19` | 1 | `jia` | `'all'` | `wu` 4. `ji` is left out: `claim-ended` has ended, and it was the only tie of `ji`. At limit 0 (row above) the end is not visible and `ji` is 5. |
-  | `LY-05` | `'all'` | `jia` | `'all'` | `ji` 1, `ding` 3, `wu` 4. `wu` is not 2: it moved outward, to the level its other ties give. |
-  | `GR-06` | 1 | `jia` | `'all'` | `geng` is visible and is left out. Its membership of `shop` is not a tie. |
-  | `SP-01` | `'all'` | `jia` | 1 | `jia` 0, `yi` 1, `mask` 1, `ji` 1 (because of `claim-late`). `xin` is left out. |
-  | `SM-03` | `'all'` | `jia` | 2 | `xin` 2 (through `mask` and `same-xin-mask`). Also `bing` 2. Not `wu`, which is level 4. |
+  | `LY-01` | 0 | `jia` | 1 | `jia` 0, `yi` 1, `mask` 1, `house-a` 1. Nothing else. |
+  | `LY-01` | 0 | `jia` | 2 | adds `bing` 2 and `shop` 2 |
+  | `GR-05` | 0 | `jia` | `'all'` | Groups: `house-a` 1, `shop` 2, `guild` 3, `house-b` 4. `temple` is left out: no claim names it yet. |
+  | `LY-02` | 0 | `jia` | `'all'` | Entities: `yi` 1, `mask` 1, `bing` 2, `ding` 3, `wu` 4, `ji` 4. `xin` is left out (no claim). `geng` is left out (not visible). |
+  | `LY-02` | `'all'` | `jia` | `'all'` | `yi` 1, `ji` 1, `mask` 1, `house-a` 1, `bing` 2, `xin` 2, `shop` 2, `guild` 2, `ding` 3, `wu` 3, `geng` 3, `temple` 3, `house-b` 4 |
+  | `GR-04` | 0 | `jia` | `'all'` | `guild` is 3, through `shop` and `claim-group-group`. With that claim taken away in the test, `guild` is 5, through `wu`. |
+  | `GR-06` | 1 | `jia` | `'all'` | `shop` 2 and `geng` 3. The membership of `geng` is one step. |
+  | `GR-15` | 0 | `jia` | `'all'` | Added in the test: a claim from `jia` to group `guild` that is not a membership. Then `guild` is 1, and `wu` and `ji` are 2. |
+  | `GR-20` | 0 | `jia` | `'all'` | Added in the test: a membership from group `shop` to group `temple`. Then `temple` is 3. Without it `temple` has no level. |
+  | `GR-20` | `'all'` | group `guild` | 2 | Taken away in the test: `claim-group-group`. `shop` is still 1, through `member-shop-guild`. `ji` 1, `wu` 1. `yi`, `geng`, `jia`, `mask`, `ding` and `house-b` are 2. |
+  | `LY-19` | 1 | `jia` | `'all'` | Taken away in the test: `member-ji-guild`. Then `wu` is 4 and `ji` is left out: `claim-ended` has ended, and it was the only other claim of `ji`. At limit 0, with the same change, `ji` is 5. |
+  | `LY-05` | `'all'` | `jia` | `'all'` | `ji` 1, `ding` 3, `wu` 3. `wu` is not 2: `claim-ended` has ended. It is 3 through `guild`. |
+  | `LY-05` | `'all'` | `bing` | 1 | `shop` is left out: `member-bing-shop` has ended. `temple` is 1. |
+  | `SP-01` | `'all'` | `jia` | 1 | Entities: `jia` 0, `yi` 1, `mask` 1, `ji` 1 (because of `claim-late`). At limit 0, depth `'all'`, `ji` is 4. |
+  | `SM-03` | `'all'` | `jia` | 2 | Entities: `xin` 2 (through `mask` and `same-xin-mask`). Also `bing` 2. Not `wu`, which is level 3. |
   | `SM-03` | 2 | `jia` | `'all'` | `xin` is left out. The reader has not learned `same-xin-mask`. |
-  | `LY-01` | 0 | `bing` | 1 | `bing` 0, `yi` 1, `ding` 1. `jia` is left out. |
-  | `LY-03` | 0 | pair `jia`, `yi` | 1 | `jia` 0, `yi` 0, `bing` 1, `mask` 1 |
-  | `LY-24` | `'all'` | pair group `shop`, group `guild` | 1 | Level 0: `shop`, `guild`, `yi`, `geng`, `wu`, `ji`. Level 1: `jia`, `bing`, `ding`, `mask`. `bing` is 1, not 0: it has left `shop`. `xin` is left out (level 2). Swapping `a` and `b` gives the same result. |
-  | `LY-24` | 0 | pair group `shop`, group `guild` | 1 | Level 0: `shop`, `guild`, `yi`, `bing`, `wu`, `ji`. Level 1: `jia`, `ding`. `geng` is not visible. |
-  | `LY-24` | 0 | pair group `shop`, group `temple` (no member yet) | 1 | Level 0: `shop`, `temple`, `yi`, `bing`. Level 1: `jia`, `ding`. |
-  | `GR-02` | `'all'` | group `temple` | 1 | `temple` 0, `bing` 0, `yi` 1, `ding` 1. `jia` is left out: `fact-bing` joins nobody. |
-  | `GR-03` | 0 | group `shop` | 1 | `shop` 0, `yi` 0, `bing` 0, `jia` 1, `ding` 1. `bing` is still in `shop`, because the reader has not learned `ev-move`. `geng` is not visible. |
+  | `LY-01` | 0 | `bing` | 1 | `bing` 0, `yi` 1, `ding` 1, `shop` 1. `jia` is left out. |
+  | `LY-03` | 0 | pair `jia`, `yi` | 1 | `jia` 0, `yi` 0, `bing` 1, `mask` 1, `house-a` 1, `shop` 1 |
+  | `LY-24` | `'all'` | pair group `shop`, group `guild` | 1 | Level 0: `shop`, `guild`. Level 1: `yi`, `geng`, `wu`, `ji`. `bing` is left out: it has left `shop`. Swapping `a` and `b` gives the same result. With depth 2, level 2 has the entities `jia`, `bing`, `ding`, `mask`. |
+  | `LY-24` | 0 | pair group `shop`, group `guild` | 1 | Level 0: `shop`, `guild`. Level 1: `yi`, `bing`, `wu`, `ji`. `geng` is not visible. |
+  | `LY-24` | 0 | pair group `shop`, group `temple` (no member yet) | 1 | Level 0: `shop`, `temple`. Level 1: `yi`, `bing`, `guild`. |
+  | `LY-26` | 0 | pair `ding`, group `shop` | 1 | Level 0: `ding`, `shop`. Level 1: `yi`, `bing`, `wu`, `guild`, `house-b`. Swapping the two gives the same result. |
+  | `LY-27` | 0 | pair `jia`, `geng` | 1 | An empty result, in either order. The same for the pair `shop` and a group that does not exist. |
+  | `GR-02` | `'all'` | group `temple` | 1, then 2 | Depth 1: `temple` 0, `bing` 1. Depth 2 adds `yi` 2 and `ding` 2. `jia` is left out (level 3). |
+  | `GR-03` | 0 | group `shop` | 1 | `shop` 0, `yi` 1, `bing` 1, `guild` 1. `bing` is still in `shop`, because the reader has not learned `ev-move`. `geng` is not visible. |
+  | `GR-16` | 0 | group `temple` | `'all'` | Only `temple`, at level 0 |
+  | `GR-05` | `'all'` | group `temple` | 3 | Groups: `temple` 0, `house-a` 3, `house-b` 3, `shop` 3 |
   | `LY-04` | 0 | `geng` (not visible yet) | 1 | An empty result. In the app, `resolveAnchor` (Task 15) picks another anchor before this happens. |
 
 - [ ] **Step 2.** Run. Expected: fail.
@@ -1205,7 +1251,7 @@ and never for its members. An event of a member does not count for the group.
   | `SP-08` | 1 | `jia`–`yi` is 1 (`ev-swap-1`) |
   | `SP-08` | `'all'` | `jia`–`yi` is 3 (`ev-swap-1`, `ev-swap-2`, `ev-adoption`) |
   | `GR-14` | 0, then 1 | `interactionStrength` has no entry for `group:guild\|group:shop`, then it is 1 (`ev-contract`) |
-  | `GR-14` | `'all'` | No pair of a member of `shop` and a member of `guild` has an entry: not `yi`–`wu`, `yi`–`ji`, `geng`–`wu` or `geng`–`ji`. `importance` of `shop` is 5 (`claim-group-group`, 3 memberships, `ev-contract`). `importance` of `guild` is 4 (`claim-group-group`, 2 memberships, `ev-contract`). `importance` of `yi` is 13: 9 claims and 4 events (`ev-swap-1`, `ev-swap-2`, `ev-undated`, `ev-adoption`). `ev-contract` is not counted for `yi`. |
+  | `GR-14` | `'all'` | No pair of a member of `shop` and a member of `guild` has an entry: not `yi`–`wu`, `yi`–`ji`, `geng`–`wu` or `geng`–`ji`. `importance` of `shop` is 6 (`claim-group-group`, 3 memberships of its members, `member-shop-guild`, `ev-contract`). `importance` of `guild` is 5 (`claim-group-group`, 2 memberships of its members, `member-shop-guild`, `ev-contract`). `importance` of `yi` is 13: 9 claims and 4 events (`ev-swap-1`, `ev-swap-2`, `ev-undated`, `ev-adoption`). `ev-contract` is not counted for `yi`. |
   | `SP-08` | 0 | `importance` of `jia` is 7: `rel-jia-yi`, `addr-jia-yi`, `addr-yi-jia`, `thought-jia-yi-pos`, `thought-yi-jia-neg`, `claim-mask-jia`, `member-jia-house-a`, and no event |
   | `SP-08` | `'all'` | `importance` of `jia` is 12: the 7 claims, plus `claim-late`, plus 4 events (`ev-swap-1`, `ev-swap-2`, `ev-adoption`, `ev-reveal`) |
   | `SM-04` | `'all'` | `importance` of `mask` is 3 (`claim-mask-jia`, `same-xin-mask`, `rel-mask-ji`). `importance` of `xin` is 1 (`same-xin-mask`). The two are not added together: neither is 4. |
@@ -1224,17 +1270,28 @@ and never for its members. An event of a member does not count for the group.
 
 **Files:** create `src/view/computeLayout.ts`, `src/view/computeLayout.test.ts`.
 
+This task was rewritten by PR #7. A group is a node now. It has a level of its own
+(Task 9), and the members of an anchor group are level 1.
+
 ```ts
 export type GroupBy = GroupKind | 'none'
 export type Point = { x: number; y: number }
 export type Layout = {
-  /** Entity nodes only. Group frames are drawn around their members. */
+  /**
+   * Key: node key. Every node that is drawn as one node: every entity on the map, and
+   * every group on the map that is a plain node. A frame that holds a node has no
+   * position. An empty frame that is not an anchor group has one: its centre.
+   */
   positions: Map<string, Point>
-  /** Group id -> the entity node keys inside its frame. */
+  /**
+   * Framed view only. Group id -> the node keys directly inside its frame, sorted.
+   * A key can be an entity, a plain group node or a nested frame.
+   * Empty in the individual view.
+   */
   frames: Map<string, string[]>
-  /** Level -> radius. */
+  /** Level -> radius. One entry for every level from 1 to the highest level in `levels`. */
   rings: Map<number, number>
-  /** Group id -> the centre of its frame. Only for a group that is the anchor or one end of a pair anchor. */
+  /** Framed view only. Group id -> the centre of its frame. Only for an anchor group. */
   anchorCentres: Map<string, Point>
 }
 export const RING_GAP = 180
@@ -1247,59 +1304,111 @@ export function computeLayout(
 ): Layout
 ```
 
-Rules (design 4.3):
+"On the map" means: the node has a key in `levels`. "A member of group G" means: the id
+of the node has G in its list in `visible.membership`. A member is an entity or a child
+group.
 
-1. **Frames.** When the anchor is a group, or a pair with one or two groups, each such
-   group is an anchor group. An anchor group always has a frame, whatever
-   `groupBy` is, also when it has no visible member. Its frame holds its members, and
-   they are in no other frame. Its members are its current members in `visible.membership`.
-   With no current member, `frames` holds the group id with an empty list. This covers
-   two cases: no member is visible, or every visible member has left. For every other entity: for `groupBy` of kind K, an entity's frame is the group of kind K that it
-   joined first. That is the first group of kind K in its `visible.membership` list, which
-   is already in that order: until step 3, the membership the reader learned first (the
-   lower `learnAt`; on a tie the lower group id). Step 3 changes the order to in-world
-   joining order. Entities with no group of kind K, and all entities when
-   `groupBy` is `'none'`, belong to the frame `""` (no frame is drawn for it).
-2. **Level 0.** One node: `(0, 0)`. A pair of two entities: `(-45, 0)` and `(45, 0)`,
-   ordered by node key.
-   A group anchor with n members: on a circle of radius `45 / sin(π / n)` for n ≥ 2, first
-   member at angle `-π/2`, ordered by node key. A group anchor with 1 member: the member
-   is at `(0, 0)`. A group anchor with 0 members: the layout has no positions and no
-   rings, and `frames` has one key, the group id, with an empty list. The empty frame is
-   drawn at `(0, 0)` (Task 13). It is not an empty layout. `anchorCentres` holds the
-   group id with `(0, 0)`.
+Rules (design 4.2 and 4.3):
+
+1. **Two views.** `groupBy: 'none'` is the individual view. Any other value is the framed
+   view. One rule holds in both: every group on the map is drawn, as a plain node or as a
+   frame. So every key of `levels` ends in `positions`, or is a key of `frames`, or both
+   (an empty frame).
+2. **Individual view.** `frames` and `anchorCentres` are empty. Every node on the map gets
+   a position, and a group is placed like an entity.
+
+   | Node | Position |
+   |---|---|
+   | One anchor node, an entity or a group | `(0, 0)` |
+   | The two ends of a pair, whatever they are | `(-45, 0)` and `(45, 0)`, ordered by node key |
+   | Every other node | On the ring of its level (rules 6 to 8). There is one sector, `""`, and it is the full circle. |
+
+   The centre radius (rule 8) is 0 for one anchor node and 45 for a pair.
+3. **Framed view: which groups are frames, and what each frame holds.**
+
+   | Step | Rule |
+   |---|---|
+   | Anchor groups | When the anchor is a group, or a pair with one or two groups, each such group is an anchor group. |
+   | Candidates | The anchor groups, and every group on the map whose kind is `groupBy`. |
+   | Holder | Every node on the map has at most one holder: the frame that it is inside. The next rows give it. |
+   | A level 0 node | An anchor group has no holder. The two ends of a pair that has at least one group have no holder. So the two ends sit side by side, also when one is a member of the other. A single anchor entity, and each entity of a pair of two entities, follows the normal rule. |
+   | A member of an anchor group | Its holder is that anchor group. When it is a member of both anchor groups of a pair, the holder is the first of the two by node key. This holds for a member that is a candidate too: it is then a frame nested inside the anchor frame (`GR-26`). The owner wants to try this first and may change it after seeing it on screen. |
+   | The normal rule | The first group in the node's `visible.membership` list that is a candidate. That list is already in the right order: until step 3, the membership the reader learned first (the lower `learnAt`; on a tie the lower group id). Step 3 changes the order to in-world joining order. With no candidate in the list, the node has no holder. |
+   | No loops | Memberships that the viewer sees as current can form a loop of groups (`GR-27`). So decide the holders of the groups in group id order. A group never takes a holder that is inside it at that moment, directly or through other frames. When its first candidate is inside it, take the next candidate in its list. With none left, the group has no holder. |
+   | Frames | Every candidate is a frame. A candidate that holds no node on the map is an empty frame (`GR-25`). |
+   | `frames` | One key for every frame: the group id. The value is the sorted list of the node keys it holds. The list can be empty. For an anchor group this covers three cases: no member is visible, every visible member has left, or every member is in another frame. |
+
+   A membership that a frame shows is not drawn as a line (Task 13). A frame shows the
+   membership of every node in its list.
+4. **Framed view: the centre.** A frame has no position. Cytoscape draws it around what
+   it holds. Every node on the map that is not a frame gets a position.
+
+   One entity anchor: `(0, 0)`. A pair of two entities: `(-45, 0)` and `(45, 0)`, ordered
+   by node key.
+   **The size of an anchor frame.** The anchor frame grows with what it holds. Its
+   slots are: every node inside it that has a position. That is every entity and every
+   plain group node that it holds, directly or through nested frames, and every empty
+   frame inside it. A nested frame that holds a node is not a slot: its nodes are.
+   Sort the slots by frame path, compared id by id (rule 7), then by node key. So the nodes of one nested
+   frame are next to each other.
+   A group anchor with n slots: the slots are on a circle of radius `45 / sin(π / n)`
+   for n ≥ 2, first slot at angle `-π/2`, going clockwise. With 1 slot: it is at
+   `(0, 0)`. With 0 slots: nothing is placed at the centre, and `frames` has the group
+   id with an empty list. The empty anchor frame is drawn at `(0, 0)` (Task 13).
+   `anchorCentres` holds the group id with `(0, 0)`.
+   The direct members are level 1, and the nodes of a nested frame are level 2 or more.
+   They all sit at the centre, inside the anchor frame. The radius depends only on n, so
+   the same input gives the same size.
+
+   **An empty frame that is not an anchor group** has a position in `positions`, under
+   its node key. It takes one place, like a node: on the ring of its level, or as a slot
+   of the anchor frame that it is inside. It is drawn with a fixed size of 80 × 50
+   (Task 14), which fits in one place of `MIN_NODE_GAP`.
 
    **A pair with at least one group.** Call the two ends "first" and "second" by node
    key order, as in the pair key. The first is on the left.
 
    | Step | Rule |
    |---|---|
-   | Members of each end | An entity end has one member: itself. A group end has its current members that are level 0. An entity that belongs to both ends is placed once: in the entity end when one end is that entity, else in the first group. It is taken out of the other end's list. |
-   | Radius of each end | By its list: `45 / sin(π / n)` for n ≥ 2, and 0 for n of 0 or 1. Call them `r1` and `r2`. |
+   | Slots of each end | An entity end has one slot: itself. A group end has its slots by the rule above. A node that is a member of both groups is held by the first group, so it is a slot of that group only. The other end of the pair is never a slot: the two ends sit side by side, also when one is a member of the other (`GR-32`). |
+   | Radius of each end | By its number of slots: `45 / sin(π / n)` for n ≥ 2, and 0 for n of 0 or 1. Call them `r1` and `r2`. |
    | Centres | The distance between the two centres is `d = r1 + r2 + PAIR_GAP`. The first centre is `(-d / 2, 0)`. The second is `(d / 2, 0)`. |
-   | Members | Around the centre of their end, by the group anchor rule above: one member at the centre, or n members on the circle, first at angle `-π/2`, ordered by node key. |
+   | Slots | Around the centre of their end, by the group anchor rule above: one slot at the centre, or n slots on the circle, first at angle `-π/2`. |
    | `frames` | Each group end is a key, with its list. The list can be empty. |
    | `anchorCentres` | Each group end, with its centre. |
 
    `PAIR_GAP` is 270 because an empty frame is 240 wide (Task 14). So two empty frames
-   side by side still have 30 between them. The centres depend only on the member lists.
+   side by side still have 30 between them. The centres depend only on the lists.
    So they change only with the anchor, depth, group by, version or the reader's limit.
-3. **Sectors.** List the frames that have at least one node at level ≥ 1. Sort by frame id,
-   with `""` last. Each frame's weight is the largest number of its nodes on any one ring.
-   The full circle is shared in proportion to weight. The first sector starts at `-π/2`
-   and sectors go clockwise.
-4. **Rings.** A node at level L ≥ 1 sits on ring L. Inside its sector, the nodes of one ring
-   are sorted by node key and spread evenly. With k nodes in a sector that spans angle A
-   from angle S, node i sits at `S + A × (i + 0.5) / k`.
-5. **Radius.** Ring L starts at `L × RING_GAP`. If any two neighbours on the ring would be
+5. **Ring nodes.** A ring node is a node with a position that is not placed at the centre
+   by rule 2 or rule 4. It sits on the ring of its level. An empty frame with a position
+   counts as a node here. In the framed view a slot of an anchor frame is not a ring
+   node, whatever its level.
+6. **Sectors.** The top frame of a node is the outermost frame that holds it: follow the
+   holders upward. A node with no holder has the top frame `""`. List the top frames that
+   have at least one ring node. Sort by frame id, with `""` last. Each top frame's weight
+   is the largest number of its ring nodes on any one ring. The full circle is shared in
+   proportion to weight. The first sector starts at `-π/2` and sectors go clockwise.
+7. **Rings.** A ring node at level L sits on ring L. Inside its sector, the nodes of one
+   ring are sorted by frame path, then by node key, and spread evenly. The frame path of a
+   node is the list of the ids of the frames that hold it, from the outermost to the
+   innermost. Compare two paths id by id: the first pair of ids that differ decides, by
+   the text order used for ids elsewhere. When one path is the start of the other, the
+   shorter path is first. Do not join the ids into one string and compare the strings:
+   `-` sorts before `/`, so the joined paths `t/a`, `t/a-b`, `t/a/c` would put a node
+   of frame `a-b` between two nodes of frame `a` (`GR-35`). So the nodes of a nested
+   frame stay next to each other. With k nodes
+   in a sector that spans angle A from angle S, node i sits at `S + A × (i + 0.5) / k`.
+8. **Radius.** Ring L starts at `L × RING_GAP`. If any two neighbours on the ring would be
    closer than `MIN_NODE_GAP`, raise the radius until they are not. A ring is never less
-   than `RING_GAP` beyond the ring before it. Ring 1 is at least the level 0 radius plus
-   `RING_GAP`. The level 0 radius is 0 for one node, 45 for a pair of two entities, 0 for a
-   group anchor with 0 or 1 member, and the circle radius of rule 2 for a group anchor
-   with 2 or more members. For a pair with at least one group it is
-   `d / 2 + max(r1, r2)`: the radius of the smallest circle around `(0, 0)` that holds
-   both circles. So a large anchor group pushes ring 1 outward.
-6. **No random part.** The same input gives the same output. In this plan the inputs of
+   than `RING_GAP` beyond the ring before it. Ring 1 is at least the centre radius plus
+   `RING_GAP`. The centre radius is 0 for one node, 45 for a pair of two nodes at
+   `(-45, 0)` and `(45, 0)`, 0 for a group anchor frame with 0 or 1 slot, and the
+   circle radius of rule 4 for a group anchor frame with 2 or more slots. For a pair with
+   at least one group in the framed view it is `d / 2 + max(r1, r2)`: the radius of the
+   smallest circle around `(0, 0)` that holds both circles. So a large anchor group
+   pushes ring 1 outward. A ring with no ring node still has an entry in `rings`.
+9. **No random part.** The same input gives the same output. In this plan the inputs of
    the whole map are: anchor, depth, group by, version, the reader's limit and line mode.
    Step 3 adds the playhead.
 
@@ -1311,32 +1420,54 @@ A note for step 3 of the design, not for now: when a playhead exists, sectors mu
 be computed from everything inside the reader's limit, not from the moment of the
 playhead. Then moving the playhead does not change a node's direction.
 
+A known limit of the framed view: a group past the depth is not on the map, so it is not
+a frame. A node on the outermost ring can so have no frame, though it is in a group of
+the chosen kind (design 4.2).
+
 - [ ] **Step 1.** Write failing tests:
 
-  The first rows use the test universe, viewer `novel`, `'all'`.
+  The rows that name the test universe use viewer `novel`. The limit is `'all'` unless
+  the row says something else. Every number in this table was computed by hand for PR #7.
 
   | Case ID | Case | Expected |
   |---|---|---|
-  | `LY-06` | Anchor `jia`, depth `'all'`, `groupBy: 'none'` | `jia` at `(0, 0)`. Every other node's distance from the centre equals `rings.get(level)`, within 0.001. 8 positions: `geng` has no level, so it has no position. |
+  | `LY-06` | Anchor `jia`, depth `'all'`, `groupBy: 'none'` | `jia` at `(0, 0)`. Every other node's distance from the centre equals `rings.get(level)`, within 0.001. 14 positions: 9 entities and 5 groups. `frames` and `anchorCentres` are empty. |
   | `LY-06` | The same | No two nodes are closer than `MIN_NODE_GAP - 0.001` |
-  | `LY-07` | The same, called twice | Deep equal. This task adds its own `[LY-07]` test for `computeLayout`. The script already shows `LY-07` as `tested`, from the `selectVisible` test of PR C, so it cannot tell that this test is missing. |
-  | `LY-08` | Hand-made: anchor `a`. Families `fam-1` (members `b1`, `b2`) and `fam-2` (members `c1`, `c2`). All four are at level 1. `groupBy: 'family'`. | Sort the 4 nodes of ring 1 by angle. The two nodes of `fam-1` are next to each other, and so are the two of `fam-2`. The angle range of `fam-1` and the angle range of `fam-2` do not overlap. |
-  | `LY-08` | Test universe, `groupBy: 'family'` | Frame `house-a` holds `jia` and `yi`. Frame `house-b` holds `ding` and `wu`. |
+  | `LY-28` | Anchor `jia`, depth 2, `groupBy: 'none'` | 9 positions and no frame. `rings.get(1)` is 180 and `rings.get(2)` is 360. On ring 1: `entity:ji`, `entity:mask`, `entity:yi`, `group:house-a`. On ring 2: `entity:bing`, `entity:xin`, `group:guild`, `group:shop`. |
+  | `LY-07` | Anchor `jia`, depth `'all'`, called twice, with `groupBy: 'none'` and with `groupBy: 'family'` | Deep equal each time. This task adds its own `[LY-07]` test for `computeLayout`. The script already shows `LY-07` as `tested`, from the `selectVisible` test of PR C, so it cannot tell that this test is missing. |
+  | `LY-08` | Hand-made: anchor `a`. Families `fam-1` (members `b1`, `b2`) and `fam-2` (members `c1`, `c2`). A claim joins `a` to each of the four, so all four are at level 1 and both families at level 2. Depth `'all'`, `groupBy: 'family'`. | `frames`: `fam-1` holds `entity:b1` and `entity:b2`, `fam-2` holds `entity:c1` and `entity:c2`. Sort the 4 nodes of ring 1 by angle. The two nodes of `fam-1` are next to each other, and so are the two of `fam-2`. The angle range of `fam-1` and the angle range of `fam-2` do not overlap. |
+  | `LY-08` | Test universe, anchor `jia`, depth `'all'`, `groupBy: 'family'` | `frames` has exactly 2 keys. `house-a` holds `entity:jia` and `entity:yi`. `house-b` holds `entity:ding` and `entity:wu`. 12 positions: 9 entities, and `group:shop`, `group:guild` and `group:temple` as plain nodes. No position for `group:house-a` or `group:house-b`. |
   | `LY-08` | `groupBy: 'family'` | A node keeps the same angle (within 0.001) whether depth is 2 or 3, when no frame's weight changes between the two. Build a small hand-made case for this. |
-  | `LY-09` | Pair anchor of two entities | The two nodes are at `(-45, 0)` and `(45, 0)` |
-  | `LY-25` | Test universe, `'all'`, pair anchor `shop`, `guild`, depth 1, `groupBy: 'none'` | The pair key is `group:guild\|group:shop`, so `guild` is on the left. `r1` and `r2` are 45, and `d` is 360. `anchorCentres`: `guild` `(-180, 0)`, `shop` `(180, 0)`. Positions: `ji` `(-180, -45)`, `wu` `(-180, 45)`, `geng` `(180, -45)`, `yi` `(180, 45)`. `frames`: `guild` holds `ji` and `wu`, `shop` holds `geng` and `yi`. `rings.get(1)` is 405 (180 + 45 + `RING_GAP`). `jia`, `bing`, `ding` and `mask` are on ring 1. |
-  | `LY-25` | The same, limit 1 | `shop` has 3 members here (`bing`, `geng`, `yi`), because the reader has not learned that `bing` left. `r2` is about 51.96 and `d` is about 366.96. `anchorCentres`: `guild` at about `(-183.48, 0)`, `shop` at about `(183.48, 0)`, within 0.01. The centres differ from the row above only because the reader's limit changed a member list. |
-  | `LY-25` | Test universe, limit 0, pair anchor `shop`, `temple` (no member yet), depth 1 | `shop` is first. `r1` is 45, `r2` is 0, `d` is 315. `anchorCentres`: `shop` `(-157.5, 0)`, `temple` `(157.5, 0)`. `bing` `(-157.5, -45)`, `yi` `(-157.5, 45)`. `frames`: `shop` holds `bing` and `yi`, `temple` holds nothing. `rings.get(1)` is 382.5 (157.5 + 45 + `RING_GAP`). |
-  | `LY-25` | Hand-made: groups `g1` (members `a`, `b`) and `g2` (members `b`, `c`), pair anchor `g1`, `g2` | `b` has one position, in the circle of `g1`. `frames`: `g1` holds `a` and `b`, `g2` holds `c`. `a` `(-157.5, -45)`, `b` `(-157.5, 45)`, `c` `(157.5, 0)`. |
-  | `LY-25` | Hand-made: entity `e` and group `g` (members `m1`, `m2`), pair anchor `e`, `g` | The pair key is `entity:e\|group:g`, so `e` is on the left. `e` `(-157.5, 0)`, `m1` `(157.5, -45)`, `m2` `(157.5, 45)`. `anchorCentres` has only `g`, at `(157.5, 0)`. |
-  | `LY-09` | Group anchor with 3 members (hand-made) | The three are at the same distance from the centre, and at least `MIN_NODE_GAP - 0.001` apart |
-  | `LY-10` | 40 hand-made nodes on ring 1 | `rings.get(1) > RING_GAP`, and `rings.get(2) - rings.get(1) >= RING_GAP` |
-  | `LY-20` | Hand-made: a group anchor with 12 members, and 1 node at level 1 | The 12 members are on a circle of radius `45 / sin(π / 12)` (about 173.9). `rings.get(1)` is at least that radius plus `RING_GAP` (about 353.9). |
-  | `LY-11` | Hand-made snapshot: entity `a` has a membership of family `fam-2` learned at step 0 and of family `fam-1` learned at step 1. `selectVisible` at limit 1, then `groupBy: 'family'`. | `membership` of `a` is `['fam-2', 'fam-1']`. `a` is in the frame of `fam-2` and not in the frame of `fam-1`. |
-  | `LY-11` | The same, but both memberships are learned at step 0 | `membership` of `a` is `['fam-1', 'fam-2']` (lower group id first). `a` is in the frame of `fam-1`. |
-  | `LY-12` | Empty `levels` | Empty layout, no throw |
-  | `LY-17` | Test universe, `'all'`, anchor group `temple` (1 member, `bing`), depth 1 | `bing` is at `(0, 0)`. `yi` and `ding` are on ring 1. `rings.get(1)` equals `RING_GAP` (180): one member gives a level 0 radius of 0. With `groupBy: 'none'`, `frames` still has the key `temple`, holding `bing`. |
-  | `LY-18` | Test universe, limit 0, anchor group `temple` (no member yet), depth 1, `groupBy: 'none'`, then `groupBy: 'family'` | `levels` has only `temple`. Both times `frames` has exactly one key, `temple`, with an empty list. `positions` and `rings` are empty. No throw. |
+  | `LY-09` | Pair anchor of two entities, `groupBy: 'none'` and `groupBy: 'family'` | The two nodes are at `(-45, 0)` and `(45, 0)` |
+  | `LY-09` | Test universe, pair anchor `shop`, `guild`, depth 1, `groupBy: 'none'` | `group:guild` at `(-45, 0)` and `group:shop` at `(45, 0)`. `frames` and `anchorCentres` are empty. `rings.get(1)` is 225 (45 + `RING_GAP`). `yi`, `geng`, `wu` and `ji` are on ring 1. |
+  | `LY-25` | Test universe, pair anchor `shop`, `guild`, depth 1, `groupBy: 'temple'`. This is a framed view, and no temple is on the map. | The pair key is `group:guild\|group:shop`, so `guild` is on the left. `r1` and `r2` are 45, and `d` is 360. `anchorCentres`: `guild` `(-180, 0)`, `shop` `(180, 0)`. Positions: `ji` `(-180, -45)`, `wu` `(-180, 45)`, `geng` `(180, -45)`, `yi` `(180, 45)`. `frames`: `guild` holds `entity:ji` and `entity:wu`, `shop` holds `entity:geng` and `entity:yi`. `rings.get(1)` is 405 (180 + 45 + `RING_GAP`). No node is on ring 1: the four level 1 nodes are inside the two frames. |
+  | `LY-25` | The same, depth 2 | `rings.get(2)` is 585 (405 + `RING_GAP`). 6 nodes are on ring 2: `jia`, `bing`, `ding`, `mask`, and the plain nodes `group:house-a` and `group:house-b`. |
+  | `LY-25` | The same as the first row, limit 1 | `shop` has 3 members here (`bing`, `geng`, `yi`), because the reader has not learned that `bing` left. `r2` is about 51.96 and `d` is about 366.96. `anchorCentres`: `guild` at about `(-183.48, 0)`, `shop` at about `(183.48, 0)`, within 0.01. The centres differ from the first row only because the reader's limit changed a list. |
+  | `LY-25` | Test universe, limit 0, pair anchor `shop`, `temple` (no member yet), depth 1, `groupBy: 'family'` | `shop` is first. `r1` is 45, `r2` is 0, `d` is 315. `anchorCentres`: `shop` `(-157.5, 0)`, `temple` `(157.5, 0)`. `bing` `(-157.5, -45)`, `yi` `(-157.5, 45)`. `frames`: `shop` holds `entity:bing` and `entity:yi`, `temple` holds nothing. `rings.get(1)` is 382.5 (157.5 + 45 + `RING_GAP`). `group:guild` is the only node on ring 1: it is level 1 through `claim-group-group`, and it is a plain node. |
+  | `LY-25` | Hand-made: groups `g1` (members `a`, `b`) and `g2` (members `b`, `c`), pair anchor `g1`, `g2`, `groupBy: 'family'` | `b` has one position, in the circle of `g1`. `frames`: `g1` holds `entity:a` and `entity:b`, `g2` holds `entity:c`. `a` `(-157.5, -45)`, `b` `(-157.5, 45)`, `c` `(157.5, 0)`. |
+  | `LY-25` | Hand-made: entity `e` and group `g` (members `m1`, `m2`), pair anchor `e`, `g`, `groupBy: 'family'` | The pair key is `entity:e\|group:g`, so `e` is on the left. `e` `(-157.5, 0)`, `m1` `(157.5, -45)`, `m2` `(157.5, 45)`. `anchorCentres` has only `g`, at `(157.5, 0)`. The same positions when `e` is a member of `g` too: `e` is an end of the pair, so `g` does not hold it. |
+  | `LY-09` | Hand-made: a group anchor with 3 members, `groupBy: 'family'` | The three are at the same distance from the centre, and at least `MIN_NODE_GAP - 0.001` apart |
+  | `LY-10` | 40 hand-made nodes on ring 1, `groupBy: 'none'` | `rings.get(1) > RING_GAP`, and `rings.get(2) - rings.get(1) >= RING_GAP` |
+  | `LY-20` | Hand-made, `groupBy: 'family'`: a group anchor with 12 members, and 1 more node at level 1 that is not a member (a claim joins it to the group) | The 12 members are on a circle of radius `45 / sin(π / 12)` (about 173.9). `rings.get(1)` is at least that radius plus `RING_GAP` (about 353.9). The 1 other node is on ring 1. |
+  | `LY-11` | Hand-made snapshot: entity `a` has a membership of family `fam-2` learned at step 0 and of family `fam-1` learned at step 1. `selectVisible` at limit 1, anchor `a`, depth `'all'`, `groupBy: 'family'`. | `membership` of `a` is `['fam-2', 'fam-1']`. `frames.get('fam-2')` holds `entity:a`. `a` is at `(0, 0)`. |
+  | `GR-25` | The same | `fam-1` holds no node, and it is still a frame: `frames.get('fam-1')` is an empty list. `group:fam-1` has a position on ring 1. `frames` has 2 keys. |
+  | `LY-11` | The same, but both memberships are learned at step 0 | `membership` of `a` is `['fam-1', 'fam-2']` (lower group id first). `frames.get('fam-1')` holds `entity:a`. `fam-2` is an empty frame with a position on ring 1. |
+  | `GR-23` | Test universe, anchor `jia`, depth `'all'`, `groupBy: 'company'` | `frames` has 2 keys. `guild` holds `entity:ji`, `entity:wu` and `group:shop`. `shop` holds `entity:geng` and `entity:yi`. So the frame of `shop` is nested in the frame of `guild`. 12 positions: 9 entities, and `group:house-a`, `group:house-b` and `group:temple` as plain nodes. No position for `group:shop` or `group:guild`. On ring 1, `ji` and `yi` are next to each other: both have the top frame `guild`. |
+  | `GR-23` | The same, limit 0 | `shop` is not nested: the reader has not learned `member-shop-guild`. `guild` holds `entity:ji` and `entity:wu` only. `shop` holds `entity:bing` and `entity:yi`. |
+  | `GR-26` | Test universe, anchor group `guild`, depth 2, `groupBy: 'company'` | `frames`: `guild` holds `entity:ji`, `entity:wu` and `group:shop`. `shop` holds `entity:geng` and `entity:yi`. The anchor frame has 4 slots, on a circle of radius `45 / sin(π / 4)`, about 63.64: `ji` `(0, -63.64)`, `wu` `(63.64, 0)`, `geng` `(0, 63.64)`, `yi` `(-63.64, 0)`, within 0.01. The slots of `shop` come after the direct members, because the frame path `guild`, `shop` sorts after the path `guild`, which is its start. `anchorCentres` has `guild` at `(0, 0)`. `rings.get(1)` is about 243.64 and `rings.get(2)` about 423.64. No node is on ring 1. 4 nodes are on ring 2: `jia`, `mask`, `ding` and `group:house-b`. 8 positions. |
+  | `GR-33` | The same, depth 1 | `yi` and `geng` are level 2, so they are not on the map. `shop` is an empty frame nested in the anchor frame: `frames.get('shop')` is an empty list, and `frames.get('guild')` holds `entity:ji`, `entity:wu` and `group:shop`. 3 slots on a circle of radius `45 / sin(π / 3)`, about 51.96: `ji` `(0, -51.96)`, `wu` `(45, 25.98)`, `group:shop` `(-45, 25.98)`, within 0.01. `rings.get(1)` is about 231.96. 3 positions. |
+  | `GR-35` | Hand-made: families `t`, `a`, `a-b` and `c`. `a` and `a-b` are members of `t`. `c` is a member of `a`. `x1` is in `a`, `x2` is in `a-b`, `x3` is in `c`. Entity `z` has one claim to each of `x1`, `x2` and `x3`. Anchor `z`, depth `'all'`, `groupBy: 'family'`. | Three levels of frames. `frames`: `t` holds `group:a` and `group:a-b`. `a` holds `entity:x1` and `group:c`. `a-b` holds `entity:x2`. `c` holds `entity:x3`. The frame paths are `t`, `a` for `x1`, `t`, `a`, `c` for `x3`, and `t`, `a-b` for `x2`. So the order on ring 1 is `x1`, `x3`, `x2`: the two nodes inside `a` are next to each other. `x1` `(155.88, -90)`, `x3` `(0, 180)`, `x2` `(-155.88, -90)`, within 0.01. `z` `(0, 0)`. 4 positions. Joined strings would give `x1`, `x2`, `x3`. |
+  | `GR-25` | The `GR-35` data, with no `x3` and no claim to it. Anchor `z`, depth `'all'`, `groupBy: 'family'`. | An empty frame nested in a frame that is not the anchor. `c` is level 3 (`x1` 1, `a` 2, `c` 3) and holds no node. `frames.get('c')` is an empty list, and `frames.get('a')` holds `entity:x1` and `group:c`. `group:c` has a position on the ring of its level: `(0, 540)`. `x1` `(180, 0)`, `x2` `(-180, 0)`. `rings.get(2)` is 360 and no node is on ring 2. 4 positions. The frame of `a` is drawn around `x1` on ring 1 and the empty frame on ring 3. |
+  | `GR-26` | The `GR-35` data. Anchor group `t`, depth `'all'`, `groupBy: 'family'`. | A frame nested in a nested frame, inside the anchor frame. `frames` is the same as in the `GR-35` row. The anchor frame has 3 slots, in the order `x1`, `x3`, `x2`, on a circle of radius about 51.96: `x1` `(0, -51.96)`, `x3` `(45, 25.98)`, `x2` `(-45, 25.98)`, within 0.01. `x3` is level 3 and still sits at the centre. `rings.get(1)` is about 231.96, `rings.get(2)` about 411.96 and `rings.get(3)` about 591.96. `z` is level 3 and is the only ring node, at about `(0, 591.96)`. 4 positions. |
+  | `GR-31` | Hand-made, the first `LY-08` data, depth 1, `groupBy: 'family'` | `levels` has `a` and the four entities. The two families are level 2, so they are not on the map. `frames` is empty. 5 positions. |
+  | `GR-32` | Hand-made: entity `e` is in group `g`, with `m1` and `m2`. Pair anchor `e`, `g`, `groupBy: 'family'`. | `frames`: `g` holds `entity:m1` and `entity:m2`, and not `entity:e`. `e` is at `(-157.5, 0)`, beside the frame. The test universe has this case too: in the `LY-25` rows above, `shop` is part of `guild`, and `group:shop` is not in the list of `guild`. |
+  | `GR-27` | Hand-made `Visible`: family `g1` is a member of family `g2`, and `g2` is a member of `g1`. Both claims have `ended: false`. `e1` is in `g1`, `e2` is in `g2`. Anchor `e1`, depth `'all'`, `groupBy: 'family'`. | No throw, and the call returns. `frames`: `g1` holds `entity:e1`. `g2` holds `entity:e2` and `group:g1`. `group:g2` is not in the list of `g1`. |
+  | `GR-28` | Hand-made: duchy `d1`. Family `f1` is a member of `d1`. `b` is in `f1`, `c` is in `d1`. Anchor `a`, with a claim to `b` and a claim to `c`. Depth `'all'`, `groupBy: 'duchy'`. | `frames` has one key: `d1`, which holds `entity:c` and `group:f1`. 4 positions: `a`, `b`, `c` and `group:f1`. `b` is not in the list of `d1`. |
+  | `LY-12` | Empty `levels`, with `groupBy: 'none'` and with `groupBy: 'family'` | Empty layout, no throw |
+  | `LY-17` | Test universe, anchor group `temple` (1 member, `bing`), depth 2, `groupBy: 'family'` | `frames` has one key: `temple`, which holds `entity:bing`. `bing` is at `(0, 0)`, though it is level 1. `rings.get(1)` is `RING_GAP` (180): one held node gives a centre radius of 0. `rings.get(2)` is 360. `yi` and `ding` are on ring 2. 3 positions. |
+  | `LY-17` | The same, `groupBy: 'none'` | `group:temple` is at `(0, 0)`. `bing` is on ring 1 (180). `yi` and `ding` are on ring 2 (360). 4 positions. `frames` is empty. |
+  | `LY-18` | Test universe, limit 0, anchor group `temple` (no member yet), depth 1, `groupBy: 'family'` | `levels` has only `temple`. `frames` has exactly one key, `temple`, with an empty list. `positions` and `rings` are empty. `anchorCentres` has `temple` at `(0, 0)`. No throw. |
+  | `LY-18` | The same, `groupBy: 'none'` | `positions` has exactly one key: `group:temple`, at `(0, 0)`. `frames`, `rings` and `anchorCentres` are empty. No throw. |
 
 - [ ] **Step 2.** Run, see it fail. **Step 3.** Write the code. **Step 4.** Run, see it pass.
 - [ ] **Step 5.** Run `pnpm check:cases --write`. Expected: no case is left with
@@ -1349,8 +1480,8 @@ playhead. Then moving the playhead does not change a node's direction.
 
 ### Task 12: Cytoscape test
 
-The design says Cytoscape.js must be confirmed by a small test. This task answers five
-questions before real code is written.
+The design says Cytoscape.js must be confirmed by a small test. This task answers seven
+questions before real code is written. PR #7 added questions 6 and 7.
 
 **Files:** create `spike/cytoscape.html` and `spike/README.md`. Nothing in `src/`.
 
@@ -1366,13 +1497,18 @@ questions before real code is written.
   | 3 | Can four edges between the same two nodes be told apart, each with its own colour, arrow and label? | All four labels can be read at 100% zoom |
   | 4 | Do node positions animate when they change? | Nodes move to new positions in about 400 ms, with no jump |
   | 5 | Can one edge show 3 colour parts with hard edges, using `line-fill: linear-gradient` with `line-gradient-stop-colors` and `line-gradient-stop-positions`? Try a straight edge and a curved edge. Try each one also with a dashed line style and with an arrow. | On both edges the 3 colours have hard edges (no blend), the dashes show, and the arrow shows. The first colour is at the source end. |
+  | 6 | Can a compound node sit inside another compound node, as a nested frame? Can an edge join a plain node to a compound node that is not its parent, and a compound node to a compound node inside it? | A frame is drawn inside a frame, and the outer frame grows around it. Both lines are drawn and end at the border of the frame. |
+  | 7 | Does a nested frame inside an anchor frame stay clear of the direct members? The slots sit on one circle (Task 11, rule 4), and a nested frame is drawn as a box around its slots. When the nested frame holds more than half of the slots, its box can reach or cover a direct member. Draw this case: an anchor frame with 2 direct members and a nested frame with 6 nodes. That is 8 slots on a circle of radius `45 / sin(π / 8)`, about 117.6. The direct members are at `(0, -117.6)` and `(83.2, -83.2)`. The box around the 6 nested nodes goes from x -117.6 to 117.6 and from y -83.2 to 117.6, before padding. So the second direct member is on the top border of the box. Also draw 2 + 2 slots, as in the test universe (`GR-26`), which does not show the problem. | No direct member is inside or on the border of the nested frame, in both drawings. A reader can tell which nodes are in the nested frame. |
 
 - [ ] **Step 3.** Decide and write the decision in `spike/README.md`:
-  - Questions 2, 3, 4 pass and 1 passes: use compound nodes for frames.
-  - Question 1 fails, the others pass: keep Cytoscape for nodes and edges. Draw frames
+  - Questions 2, 3, 4 pass and 1 and 6 pass: use compound nodes for frames.
+  - Question 1 or 6 fails, the others pass: keep Cytoscape for nodes and edges. Draw frames
     ourselves as rounded outlines around each frame's nodes, on an SVG layer under the
     graph that follows Cytoscape's pan and zoom. Lines between groups then join two
     invisible nodes placed at the frame centres.
+  - Question 7 does not decide the library. If it fails, report it to the owner with the
+    screenshot. The owner then chooses a new size rule for the anchor frame (Task 11,
+    rule 4), for example a circle of its own for each nested frame.
   - Question 2, 3 or 4 fails: **stop**. Report to the owner. Do not choose another library
     without the owner.
   - Question 5 fails: **stop**. Report to the owner and ask how single mode should look.
@@ -1412,29 +1548,61 @@ export function buildElements(input: GraphInput): GraphElement[]
 
 Rules:
 
-1. Only nodes that have a level are drawn. A node the viewer may not see has no level, so
-   it is never drawn, not even faint. A group is drawn, as a `frame` node, only when it
-   also is a key of `layout.frames`. That is: it has a member on the map, and its kind is
-   the chosen `groupBy` kind or it is the anchor. An anchor group is always drawn, also
-   with no current member (none is visible, or every visible member has left): then its `frame` node has the extra class `empty`, the
-   position from `layout.anchorCentres` and level 0. For a single group anchor it is the only element. A pair anchor has one or two anchor groups, and each follows this rule on its own. A frame whose list in `layout.frames` is empty, but whose group has a current visible member (every member sits in the other anchor frame), gets the same position and fixed size, without the class `empty` and without the text. The key `""` is not a group. A claim between two groups is
-   drawn only when both groups are drawn. Only claims whose two ends are both drawn, and that
-   pass the `kinds` and `certainties` filters, are drawn. Membership claims and facts are
-   never drawn as lines. A fact has no second end.
+This task was changed by PR #7: a group is a node, a membership can be a line, and a
+frame can be nested.
+
+1. **What is drawn.** Every node that has a level is drawn, and nothing else. A node the
+   viewer may not see has no level, so it is never drawn, not even faint. So every group
+   on the map is drawn, as a frame or as a plain node.
+
+   | Node | Element |
+   |---|---|
+   | An entity | A node with the class `entity`, at its position in `layout.positions` |
+   | A group that is a key of `layout.frames` | A node with the class `frame`. A frame that holds a node has no position of its own: it is drawn around what it holds. A frame with an empty list that is not an anchor group has the extra class `bare` and the position from `layout.positions`. It is a small empty frame with its name and no text. |
+   | Any other group | A node with the class `group`, at its position in `layout.positions`. This is a plain group node. In the individual view (`layout.frames` is empty) every group is one. In the framed view it is a group of another kind. |
+   | A node whose key is in the list of a frame | Its `data.parent` is the node key of that frame. This holds for an entity, a plain group node and a nested frame. |
+
+   The key `""` is not a group.
+
+   **The empty mark.** An anchor group with no current member gets the extra class
+   `empty`. "No current member" means: no list in `visible.membership` holds the group.
+   This covers two cases: no member is visible, or every visible member has left. In the
+   framed view it is on the `frame` node, which then has the position from
+   `layout.anchorCentres`. In the individual view it is on the plain `group` node. When
+   the group has no other current claim, this node is the only element. A pair anchor
+   has one or two anchor groups, and each follows this rule on its own. A frame whose
+   list in `layout.frames` is empty, but whose group has a current member (every member
+   sits in another frame), gets the same position and fixed size, without the class
+   `empty` and without the text.
+
+   **Lines.** A claim is drawn when it has two ends, both ends are drawn, and it passes
+   the `kinds` and `certainties` filters. A fact has no second end, so it is never drawn
+   as a line. A claim with a group at one end, or at both ends, is drawn like any other:
+   its line ends at the plain node or at the frame of the group.
+
+   **Membership lines.** A membership claim is a line, unless a frame shows it. A frame
+   shows the membership of X in G when the node key of X is in `layout.frames.get(G)`.
+   Then no membership claim of X in G is on a line, current or ended. Every other
+   membership is a line from the member to the group, also an ended one. In the
+   individual view every membership is a line.
 2. **Node data:** `id` (the node key), `label` (the `zh-TW` name), `ja`, `level`, `size`
-   (30 + 6 × the square root of importance, at most 70). Classes: `entity` or `frame`, and
-   `anchor` only for the nodes the anchor names: the one entity, the anchor group's
-   frame, or the two ends of a pair (an entity node or a group's frame each). Other level 0 nodes do not get it. For example with
-   anchor `jia`, the frame of `house-a` is level 0 and has no `anchor` class. With anchor
-   group `temple`, `bing` is level 0 and has no `anchor` class.
+   (30 + 6 × the square root of importance, at most 70), and `parent` when a frame holds
+   it (rule 1). A group node also has `groupKind`. Classes: `entity`, `group` or `frame`,
+   and `anchor` only for the nodes the anchor names: the one entity, the one group (its
+   plain node or its frame), or the two ends of a pair. No other node gets it. For
+   example with anchor `jia` and `groupBy: 'family'`, the frame of `house-a` holds `jia`
+   and has no `anchor` class. With anchor group `temple`, `bing` is inside the frame and
+   has no `anchor` class.
 3. **Lines hold claims.** Every edge holds one or more claims. Their ids are in
    `claimIds`, sorted. The `kinds` and `certainties` filters are applied to claims first.
    The claims that are left are then put on lines. Every edge has `source` (the first
    node of the pair key) and `target` (the second).
 4. **Kind order.** One fixed order, exported as `KIND_ORDER`: `same-person`,
    `relationship`, `membership`, `debt`, `address`, `thought`, `belief`, `fact`, `other`.
-   A membership and a fact are never on a line (rule 1). They stay in the list so that
-   lines and panels use one order.
+   A fact is never on a line (rule 1). It stays in the list so that lines and panels use
+   one order. A membership is on a line when no frame shows it (rule 1). Its part has the
+   `colorKey` `kind-membership`. It is one-way in the snapshot, so its arrow goes from the
+   member to the group.
 5. **Main claim.** The main claim of a set of claims gives the label and the arrow. It
    does not set the colours. Export `sortClaims(claims)`. It sorts by these keys in
    order, and the main claim is the first:
@@ -1484,14 +1652,15 @@ Rules:
 11. **Selected.** `input.selected` is a node key, a pair key, or a pair key plus `#` and a
     kind. In single mode an edge has class `selected` when its pair key is the pair key
     part of `selected`. In multiple mode an edge has it when its `id` equals `selected`,
-    or when `selected` is the bare pair key of its pair. An entity node or a `frame`
-    node that is drawn has class `selected` when its node key equals `selected`. A `selected` value that names
+    or when `selected` is the bare pair key of its pair. An `entity` node, a plain `group`
+    node or a `frame` node that is drawn has class `selected` when its node key equals `selected`. A `selected` value that names
     a node or a pair that is not drawn changes nothing: the result is deep equal to the
     result with no `selected`. So selecting a visible entity that is not on the map does
     not change or highlight the map (design 4.2).
 12. An ended claim is still drawn. A claim whose end the viewer cannot see has
    `ended: false` in `Visible`, so it counts as current.
-13. Output order: frames, then entity nodes, then edges. Each sorted by id.
+13. Output order: frames, then every other node, then edges. Each sorted by id. One
+    more rule for frames: a frame comes before every frame that is nested in it.
 
 `style.ts` maps colour keys and classes to looks (design 4.2). `GraphCanvas` (Task 14)
 draws the parts of an edge with these colours.
@@ -1503,6 +1672,11 @@ draws the parts of an edge with these colours.
 | `rel-friendship`, `rel-loyalty`, `rel-mentor`, `rel-employment` | blue, each a different shade |
 | `rel-rivalry`, `rel-other` | black, and a dark grey that is not the "ended" grey |
 | `kind-address`, `kind-thought`, `kind-debt`, `kind-belief`, `kind-other` | one colour each, different from the ones above |
+| `kind-membership` | a quiet colour of its own, thinner than the other lines. A map in the individual view has many of these lines. |
+| class `group` | a shape that differs from an entity node, for example a rounded square |
+| class `frame` | an outline with the group name at the top. A nested frame has the same look. |
+| class `empty` | a fixed size for a frame, and the text of `strings.emptyGroup` under the name (Task 16) |
+| class `bare` | a small empty frame of a fixed size, 80 × 50, with its name and no text |
 | `kind-same-person` | a colour of its own. In multiple mode also a thick line and the mark `＝` before the label. |
 | a part with `ended: true` | grey |
 | class `private` | the whole line is dashed. Every claim on it is known only by named entities. |
@@ -1515,8 +1689,15 @@ task use any clear placeholder colours, as named constants at the top of `style.
 - [ ] **Step 1.** Write failing tests with the test universe (`novel`, `'all'`, anchor
   `jia`, depth `'all'`):
 
-  With these settings 8 entity nodes are drawn: `jia`, `yi`, `mask`, `ji`, `bing`, `xin`,
-  `wu`, `ding`. `groupBy` is `'none'` unless the row says something else.
+  With these settings 14 nodes are drawn: the 9 entities, and the 5 groups `house-a`,
+  `house-b`, `shop`, `guild` and `temple`. `groupBy` is `'none'` unless the row says
+  something else. Then every group is a plain node, and the 11 membership claims are all
+  on lines. 10 pairs have only a membership: `jia`–`house-a`, `yi`–`house-a`, `yi`–`shop`,
+  `bing`–`shop` (ended), `bing`–`temple`, `ding`–`house-b`, `wu`–`house-b`, `wu`–`guild`,
+  `ji`–`guild`, `geng`–`shop`. The pair `shop`–`guild` has `claim-group-group` and
+  `member-shop-guild`.
+  PR #7 computed every number in this table again by hand. Each hand-made row builds a
+  `Visible` value and runs `computeLevels` and `computeLayout` on it.
 
   | Case ID | Case | Expected |
   |---|---|---|
@@ -1530,15 +1711,30 @@ task use any clear placeholder colours, as named constants at the top of `style.
   | `LN-21` | Hand-made, single mode: pair `a`–`b` with `d-1` (debt, `a` -> `b`) and `t-1` (thought, `b` -> `a`), both not ended | `mainClaimId` is `d-1`. The edge has class `two-way-differs`. It has no `arrow-to` and no `arrow-from` class, though the main claim is one-way. |
   | `LN-21` | Hand-made, single mode: pair `a`–`b` with `r-1` (relationship, family, mutual) and `d-1` (debt, `a` -> `b`), both not ended | `mainClaimId` is `r-1`. No arrow class and no `two-way-differs` class. |
   | `LN-18` | Hand-made: pair `a`–`b` with `s-1` (same-person) and `r-1` (relationship, family), both not ended | Parts: `same-person`, then `relationship`. `mainClaimId` is `s-1`. |
-  | `LN-01` | Single mode | 9 edges in all: `jia`–`yi`, `yi`–`bing`, `bing`–`ding`, `ding`–`wu`, `wu`–`ji`, `jia`–`ji`, `mask`–`jia`, `mask`–`ji`, `xin`–`mask` |
+  | `LN-01` | Single mode | 20 edges in all. 9 join two entities: `jia`–`yi`, `yi`–`bing`, `bing`–`ding`, `ding`–`wu`, `wu`–`ji`, `jia`–`ji`, `mask`–`jia`, `mask`–`ji`, `xin`–`mask`. 1 joins two groups: `group:guild\|group:shop`. It has 2 parts, `relationship` then `membership`, and no arrow class, because its main claim, `claim-group-group`, is mutual. 10 are the edges of the pairs that have only a membership. |
   | `LN-02` | Multiple mode | 3 edges between `jia` and `yi`, one per kind: `entity:jia\|entity:yi#relationship`, `...#address` and `...#thought`. Not 5. The address edge has both address claims in `claimIds`, and `count` 2. |
-  | `LN-02` | Multiple mode | 13 edges in all: `jia`–`yi` 3, `yi`–`bing` 2 (relationship, debt), `bing`–`ding` 1, `ding`–`wu` 2 (relationship, belief), `wu`–`ji` 1, `jia`–`ji` 1, `mask`–`jia` 1, `mask`–`ji` 1, `xin`–`mask` 1 |
+  | `LN-02` | Multiple mode | 25 edges in all: `jia`–`yi` 3, `yi`–`bing` 2 (relationship, debt), `bing`–`ding` 1, `ding`–`wu` 2 (relationship, belief), `wu`–`ji` 1, `jia`–`ji` 1, `mask`–`jia` 1, `mask`–`ji` 1, `xin`–`mask` 1, `shop`–`guild` 2 (relationship, membership), and the 10 other membership edges |
   | `LN-09` | Multiple mode | The address edge and the thought edge of `jia`–`yi` have class `two-way-differs` and no arrow class |
   | `LN-09` | Multiple mode | The belief edge of `ding`–`wu` has class `arrow-to` (`ding` -> `wu`). The debt edge of `yi`–`bing` has class `arrow-from` (`yi` -> `bing`, and `bing` is first in the pair key). A relationship edge with only mutual claims has no arrow class. |
-  | `LN-03` | Either mode | No edge has a membership claim id or `fact-bing` in `claimIds`. No edge has class `kind-membership` or `kind-fact`. |
+  | `LN-03` | Either mode | No edge has `fact-bing` in `claimIds`. No edge has class `kind-fact`. Exactly 11 edges hold a membership claim, one each. |
+  | `LN-03` | Either mode, `groupBy: 'family'` | Exactly 7 edges hold a membership claim. No edge holds `member-jia-house-a`, `member-yi-house-a`, `member-ding-house-b` or `member-wu-house-b`: the two frames show these. 16 edges in all in single mode. |
+  | `LN-22` | Single mode, then multiple mode | The edge `entity:yi\|group:shop` has `claimIds` `['member-yi-shop']`, one part with `colorKey` `kind-membership`, and the class `arrow-to`. In multiple mode its id is `entity:yi\|group:shop#membership` and it has the class `kind-membership`. The edge of `bing`–`shop` has the class `ended`. |
+  | `GR-21` | Single mode | 14 nodes: 9 with the class `entity` and 5 with the class `group`. No node has the class `frame`, and no node has `data.parent`. |
+  | `GR-22` | `groupBy: 'family'` | 2 `frame` nodes (`house-a`, `house-b`) and 3 `group` nodes (`shop`, `guild`, `temple`). `jia` and `yi` have `data.parent` `group:house-a`. `ding` and `wu` have `group:house-b`. No other node has a parent. |
+  | `GR-22` | `groupBy: 'company'` | 2 `frame` nodes (`shop`, `guild`) and 3 `group` nodes. `yi` and `geng` have the parent `group:shop`. `wu` and `ji` have `group:guild`. `bing` has no parent, and the edge `entity:bing\|group:shop` exists with the class `ended`: `bing` has left. 6 edges hold a membership claim: `jia`–`house-a`, `yi`–`house-a`, `bing`–`shop`, `bing`–`temple`, `ding`–`house-b`, `wu`–`house-b`. |
+  | `GR-23` | `groupBy: 'company'` | The `frame` node of `shop` has `data.parent` `group:guild`. The frame of `guild` has no parent and comes before the frame of `shop` in the output. No edge holds `member-shop-guild`: the frame of `guild` shows it. The edge `group:guild\|group:shop` still exists. It holds only `claim-group-group`, and joins the frame of `guild` to the frame nested in it. |
+  | `GR-23` | `groupBy: 'company'`, limit 0 | The frame of `shop` has no `data.parent`. The reader has not learned `member-shop-guild`. |
+  | `GR-24` | Hand-made: `a` is in family `fam-2` (learned first) and in family `fam-1`. `b` is in `fam-1`. A claim joins `a` and `b`. Anchor `a`, `groupBy: 'family'`. | Both families are `frame` nodes. `a` has the parent `group:fam-2`, and `b` has `group:fam-1`. One membership edge: `entity:a\|group:fam-1`. |
+  | `GR-25` | Hand-made, the `LY-11` data of Task 11 (no `b`) | `fam-1` is a node with the classes `frame` and `bare`, with a position. It does not have the class `empty`. The edge `entity:a\|group:fam-1` exists. |
+  | `GR-26` | Anchor group `guild`, depth 2, `groupBy: 'company'` | Two `frame` nodes. The frame of `guild` has the class `anchor`. The frame of `shop` has `data.parent` `group:guild`, and not `anchor`. `ji` and `wu` have the parent `group:guild`, and `yi` and `geng` have `group:shop`. No edge holds `member-shop-guild`. |
+  | `GR-33` | The same, depth 1 | The frame of `shop` has the classes `frame` and `bare`, the parent `group:guild`, and the position `(-45, 25.98)`, within 0.01. 4 nodes: the frame of `guild`, `ji`, `wu` and the frame of `shop`. |
+  | `GR-32` | Hand-made, the `GR-32` data of Task 11 | The node of `e` has no `data.parent`. The edge `entity:e\|group:g` exists, holds the membership of `e` in `g`, and joins `e` to the frame. Both ends have the class `anchor`. |
+  | `GR-27` | Hand-made, the `GR-27` data of Task 11 | No throw. The frame of `g1` has the parent `group:g2`. The frame of `g2` has no parent. One membership edge: `group:g1\|group:g2`, which holds only the membership of `g2` in `g1`. |
+  | `GR-28` | Hand-made, the `GR-28` data of Task 11 | `f1` is a node with the class `group` and the parent `group:d1`. `b` has no parent. One membership edge: `entity:b\|group:f1`. |
+  | `LY-19` | Hand-made: `a` and `b` have one claim, a relationship with `ended: true`. `b` has no other claim. Anchor `a`. | Exactly 1 element: the node of `a`. No node for `b` and no edge. A line needs both ends on the map. |
   | `LN-04` | Single mode | The `wu`–`ji` edge exists and has class `ended`. Its one part has `ended: true`. |
   | `LN-04` | Single mode, limit 0 | The `wu`–`ji` edge exists and does not have class `ended` |
-  | `LN-04` | Single mode, limit 1 | No node for `ji` and no `wu`–`ji` edge. `ji` has no level, and a line needs both ends on the map. |
+  | `LN-04` | Single mode, limit 1 | The `wu`–`ji` edge exists and has class `ended`. `ji` is still on the map, at level 4 through `guild`. |
   | `LN-04` | Multiple mode | The relationship edge of `wu`–`ji` has class `ended`. The relationship edge of `bing`–`ding` does not. |
   | `LN-05` | Multiple mode | The relationship edge of `bing`–`ding` holds `rel-bing-ding` and `rel-private`. It does not have class `private`, because only one of the two is private. |
   | `LN-05` | Single mode | The `bing`–`ding` edge does not have class `private`, by the same rule: not every claim on it is private. Its main claim, `rel-private`, is private, and that does not matter. |
@@ -1546,25 +1742,28 @@ task use any clear placeholder colours, as named constants at the top of `style.
   | `LN-11` | Multiple mode | The edge `entity:ji\|entity:mask#relationship` has class `private` |
   | `LN-11` | Single mode, limit 2 | There is no `mask`–`ji` edge |
   | `SM-06` | Either mode | One edge joins `xin` and `mask`. Its one part has `colorKey` `kind-same-person`. It has the class `private`: its only claim is private. In multiple mode it also has the class `kind-same-person`. In multiple mode its id is `entity:mask\|entity:xin#same-person`. |
-  | `LY-13` | Single mode, limit 0 | No node for `geng` and no node for `xin`. No edge has a part of kind `same-person`. |
-  | `LN-06` | `kinds: ['relationship']`, multiple mode | 8 edges. Every edge has class `kind-relationship`. |
+  | `LY-13` | Single mode, limit 0 | No node for `geng`, no node for `xin` and no node for group `temple`. No edge has a part of kind `same-person`. 11 nodes: 7 entities and 4 groups. |
+  | `LN-06` | `kinds: ['relationship']`, multiple mode | 9 edges. Every edge has class `kind-relationship`. 8 join two entities, and 1 joins `shop` and `guild`. All 14 nodes are still drawn: a filter hides lines, not nodes. |
   | `LN-06` | `certainties: ['author']`, multiple mode | Exactly one edge: the relationship edge of `jia`–`ji`, with `claimIds` `['claim-late']` |
   | `LN-07` | Depth 1 | No node for `bing`, and no edge that touches `bing` |
-  | `GR-08` | `groupBy: 'family'` | A `frame` node exists for `house-a` and for `house-b`. No `frame` node for `shop`, `guild` or `temple`, and no edge for `claim-group-group`. |
-  | `GR-08` | `groupBy: 'none'` | No `frame` node at all, and no edge for `claim-group-group` |
-  | `GR-13` | Pair anchor `shop`, `guild`, depth 1, `groupBy: 'none'`, then `groupBy: 'family'`, single mode | Both times `frame` nodes exist for `shop` and `guild`, both with the class `anchor` and neither with `empty`. An edge with id `group:guild\|group:shop` joins the two frames and holds `claim-group-group`. No entity node has the class `anchor`. With `selected` set to that id, the edge has the class `selected`. |
-  | `GR-13` | Limit 0, pair anchor `shop`, `temple`, depth 1 | The frame of `temple` has the classes `anchor` and `empty`, at `(157.5, 0)`. The frame of `shop` has `anchor` and not `empty`. There is no edge between the two frames: no claim joins them. |
-  | `GR-12` | Anchor group `temple`, depth 1, `groupBy: 'none'`, then `groupBy: 'family'` | Both times a `frame` node exists for `temple`, with the class `anchor`, and `bing` is inside it |
-  | `LY-21` | Anchor group `temple`, depth 1 | `bing` is level 0 and does not have the class `anchor`. Only the frame of `temple` has it. |
-  | `LY-21` | Anchor `jia`, `groupBy: 'family'` | The node of `jia` has the class `anchor`. The frame of `house-a` is level 0 and does not have it. No other node has it. |
-  | `LY-22` | Limit 0, anchor group `temple` (no member yet), depth 1, `groupBy: 'none'` | Exactly 1 element: a `frame` node for `temple` with the classes `frame`, `anchor` and `empty`, at `(0, 0)`. No entity node and no edge. |
-  | `LY-22` | Limit `'all'`, anchor group `temple` | The frame of `temple` does not have the class `empty` |
-  | `LY-22` | Hand-made: group `g1` is the anchor. Its only membership claim, of entity `a`, has `ended: true`. `a` is visible. | Exactly 1 element: the `frame` node of `g1` with the class `empty`. No node for `a`. |
-  | `LY-23` | Limit 1, anchor `jia`, depth `'all'`, single mode. `selected` is `entity:geng` (no level), then `entity:ji` (every tie ended), then `entity:ji\|entity:wu`. | Each result is deep equal to the result with no `selected`. No element has the class `selected`. No node for `geng` or `ji`. |
+  | `GR-08` | `groupBy: 'family'` | A `frame` node exists for `house-a` and for `house-b`. `shop`, `guild` and `temple` are `group` nodes. The edge `group:guild\|group:shop` holds `claim-group-group` and joins the two plain nodes. |
+  | `GR-08` | `groupBy: 'none'` | No `frame` node at all. 5 `group` nodes. The edge `group:guild\|group:shop` exists. |
+  | `GR-13` | Pair anchor `shop`, `guild`, depth 1, `groupBy: 'family'`, single mode | `frame` nodes exist for `shop` and `guild`, both with the class `anchor` and neither with `empty`. `yi` and `geng` have the parent `group:shop`, and `wu` and `ji` have `group:guild`. The frame of `shop` has no parent: the two ends sit side by side, though `shop` is part of `guild` (`GR-32`). An edge with id `group:guild\|group:shop` joins the two frames and holds `claim-group-group` and `member-shop-guild`. No entity node has the class `anchor`. No other edge holds a membership claim. With `selected` set to that id, the edge has the class `selected`. |
+  | `GR-13` | The same, `groupBy: 'none'` | `shop` and `guild` are `group` nodes at `(45, 0)` and `(-45, 0)`, both with the class `anchor`. No `frame` node. The edge `group:guild\|group:shop` exists. 4 membership edges join `yi` and `geng` to `shop`, and `wu` and `ji` to `guild`. 6 nodes and 6 edges in all: the sixth is the `wu`–`ji` edge, which has the class `ended`. |
+  | `GR-13` | Limit 0, pair anchor `shop`, `temple`, depth 1, `groupBy: 'family'` | The frame of `temple` has the classes `anchor` and `empty`, at `(157.5, 0)`. The frame of `shop` has `anchor` and not `empty`. There is no edge between the two frames: no claim joins them. `guild` is a `group` node on ring 1, and the edge `group:guild\|group:shop` joins it to the frame of `shop`. |
+  | `GR-12` | Anchor group `temple`, depth 1, `groupBy: 'family'` | A `frame` node exists for `temple`, with the class `anchor`, though its kind is not family. `bing` has the parent `group:temple`. No edge: the frame shows the membership. |
+  | `GR-12` | The same, `groupBy: 'none'` | `temple` is a `group` node at `(0, 0)` with the class `anchor`. `bing` is on ring 1 and has no parent. One edge: `entity:bing\|group:temple`, which holds `member-bing-temple`. |
+  | `LY-21` | Anchor group `temple`, depth 1, `groupBy: 'family'` | `bing` is inside the frame and does not have the class `anchor`. Only the frame of `temple` has it. |
+  | `LY-21` | Anchor `jia`, `groupBy: 'family'` | The node of `jia` has the class `anchor`. The frame of `house-a` holds `jia` and does not have it. No other node has it. |
+  | `LY-22` | Limit 0, anchor group `temple` (no member yet), depth 1, `groupBy: 'family'` | Exactly 1 element: a `frame` node for `temple` with the classes `frame`, `anchor` and `empty`, at `(0, 0)`. No entity node and no edge. |
+  | `LY-22` | The same, `groupBy: 'none'` | Exactly 1 element: a `group` node for `temple` with the classes `group`, `anchor` and `empty`, at `(0, 0)` |
+  | `LY-22` | Limit `'all'`, anchor group `temple`, with `groupBy: 'family'` and with `groupBy: 'none'` | The frame of `temple`, or its plain node, does not have the class `empty` |
+  | `LY-22` | Hand-made: group `g1` is the anchor. Its only membership claim, of entity `a`, has `ended: true`. `a` is visible. `groupBy: 'family'`, then `groupBy: 'none'`. | Exactly 1 element each time: the `frame` node of `g1`, then the `group` node of `g1`, with the class `empty`. No node for `a`: an ended claim gives no level. |
+  | `LY-23` | Limit 1, anchor `jia`, depth `'all'`, single mode. `selected` is `entity:xin` (no level), then `group:temple` (no level), then `entity:mask\|entity:xin`. | Each result is deep equal to the result with no `selected`. No element has the class `selected`. No node for `xin` or `temple`. |
   | `LY-23` | Limit `'all'`, anchor `jia`, depth 1. `selected` is `entity:bing` (past the depth). | Deep equal to the result with no `selected` |
-  | `LY-23` | Limit `'all'`, anchor `jia`, depth `'all'`. `selected` is `entity:yi` (drawn). Then `groupBy: 'family'` and `selected` is `group:house-b`. | First: the node of `yi` has the class `selected`, and no other element has it. Then: the frame of `house-b` has it, and no other element has it. |
-  | `GR-08` | `groupBy: 'company'` | `frame` nodes exist for `shop` and `guild`. `claim-group-group` gives an edge between the two frame nodes. |
-  | `LY-07` | Called twice | Deep equal. This task adds its own `[LY-07]` test for `buildElements`. The script already shows `LY-07` as `tested`, from the `selectVisible` test of PR C, so it cannot tell that this test is missing. |
+  | `LY-23` | Limit `'all'`, anchor `jia`, depth `'all'`. `selected` is `entity:yi` (drawn). Then `selected` is `group:shop`. Then `groupBy: 'family'` and `selected` is `group:house-b`. | First: the node of `yi` has the class `selected`, and no other element has it. Then: the plain node of `shop` has it. Then: the frame of `house-b` has it. Each time no other element has it. |
+  | `GR-08` | `groupBy: 'company'` | `frame` nodes exist for `shop` and `guild`. `house-a`, `house-b` and `temple` are `group` nodes. `claim-group-group` gives an edge between the two frame nodes. |
+  | `LY-07` | Called twice, with `groupBy: 'none'` and with `groupBy: 'family'` | Deep equal each time. This task adds its own `[LY-07]` test for `buildElements`. The script already shows `LY-07` as `tested`, from the `selectVisible` test of PR C, so it cannot tell that this test is missing. |
 
 - [ ] **Step 2.** Run, see it fail. **Step 3.** Write the code. **Step 4.** Run, see it pass.
 - [ ] **Step 5.** Commit: `feat(graph): build Cytoscape elements from the view`.
@@ -1602,9 +1801,15 @@ type Props = {
   that decision here.
 - A tap on a node calls `onSelect` with the node key. A tap on an edge calls it with the
   edge id. A tap on the background calls it with `null`.
-- Frames follow the decision of Task 12.
-- A frame with the class `empty` has no member to take its size from. It is drawn with a
-  fixed size of 240 × 140 at the centre, with its name. Task 16 adds the text that
+- Frames follow the decision of Task 12. A node with `data.parent` is drawn inside that
+  frame. A frame can be inside a frame. An edge can end at a frame.
+- A plain group node (class `group`) is drawn at its position, like an entity node, with
+  its own shape.
+- A frame with the class `bare` has nothing to take its size from. It is drawn with a
+  fixed size of 80 × 50 at its position, with its name.
+- An anchor frame with the class `empty`, or with no node inside it, has nothing to take its size
+  from. It is drawn with a fixed size of 240 × 140 at its centre, with its name. A plain
+  group node with the class `empty` keeps its normal size. Task 16 adds the text that
   explains why it is empty.
 
 - [ ] **Step 1.** Write `loadSnapshot.test.ts` with a mocked `fetch`. Run, see it fail.
@@ -1624,9 +1829,12 @@ type Props = {
   show `GraphCanvas` filling the window. Show `載入中…` while loading and the error message
   on failure.
 - [ ] **Step 4.** Run `pnpm dev`. Open the page. Check by eye, and save a screenshot to the
-  scratchpad: `jia` is in the centre. `yi`, `mask` and `ji` are on the first ring. `bing`
-  and `xin` are on the second. A `same-person` line joins `xin` and `mask`. Lines have
-  labels.
+  scratchpad: `jia` is in the centre. `yi`, `mask`, `ji` and the group node of `house-a`
+  are on the first ring. `bing`, `xin` and the group nodes of `shop` and `guild` are on
+  the second. A `same-person` line joins `xin` and `mask`. Membership lines join `jia` and
+  `yi` to `house-a`, `yi` and `bing` to `shop`, and `ji` to `guild`. The `bing`–`shop`
+  line is grey. A line joins `shop` and `guild`. It has two parts: relationship and
+  membership. Lines have labels.
 - [ ] **Step 5.** Run `pnpm check:cases --write`. Expected: no case is left with
   `planned: PR E`. Run `pnpm check`. Expected: all pass.
 - [ ] **Step 6.** Commit: `feat(graph): draw the map from a snapshot`. Push. Open PR E with
@@ -1688,8 +1896,12 @@ does not name the hidden anchor. When `anchor` is `null` the map is empty and th
 shows `strings.nothingToShow`. This is the only case where the app draws nothing at all.
 
 A group anchor with no visible member is not this case, and it is not a fallback case.
-The anchor is kept, `replaced` is `false`, and the map shows the group's empty frame with
-a short text (Tasks 11, 13, 14 and 16).
+The anchor is kept, `replaced` is `false`, and the map shows the group's empty frame, or
+its plain node in the individual view, with a short text (Tasks 11, 13, 14 and 16).
+
+`groupBy` is also the switch between the two views (design 4.2). `'none'`, the default,
+is the individual view. A group kind is the framed view. There is no other setting for
+this, and the address needs no new key.
 
 `s` in the address: `parseSettings` keeps `s` only when it is a node key, a pair key, or
 a pair key plus `#` and a claim kind, for example `entity:jia|entity:yi#address`. Any
@@ -1750,9 +1962,11 @@ export function saveLimit(storage: Storage, snapshot: Snapshot, versionId: strin
 The saved value is a step id, not an index. So it stays right when steps are added.
 
 - [ ] **Step 1.** Invoke the `frontend-design:frontend-design` skill. Choose one visual
-  direction for the whole app: type, colours for the eight relationship types and the six
-  other kinds that are drawn as lines (`same-person`, `address`, `thought`, `debt`,
-  `belief`, `other`), the look of nodes, frames and panels. Keep in mind: TW Mandarin and
+  direction for the whole app: type, colours for the eight relationship types and the seven
+  other kinds that are drawn as lines (`same-person`, `membership`, `address`, `thought`,
+  `debt`, `belief`, `other`), the look of entity nodes, plain group nodes, frames, nested
+  frames and panels. A map in the individual view has many membership lines, so they
+  must look quiet. Keep in mind: TW Mandarin and
   Japanese text must stay sharp at small sizes, and line colours must be told apart by
   people with red-green colour blindness. Colour alone is never enough: the legend, the
   label and the line panel must carry the same meaning as the colour. Write the choices as CSS variables in `app.css` and as constants
@@ -1760,15 +1974,21 @@ The saved value is a step id, not an index. So it stays right when steps are add
 - [ ] **Step 2.** All interface text goes in `strings.ts` as one object, in TW Mandarin.
   For example `depth: '層數'`, `lineModeSingle: '單線'`, `lineModeMultiple: '多線'`,
   `groupBy: '分組'`, `all: '全部'`. No interface text is written inside a component.
+  Add `groupByNone: '不分組'` for the first choice of the group-by list, and the two
+  hints `groupByNoneHint: '每個群組顯示為一個節點'` (every group is shown as one node)
+  and `groupByKindHint: '這類群組顯示為外框'` (groups of this kind are shown as frames).
+  The group-by select shows the hint of the chosen value next to it. The owner confirms
+  these three texts in the PR.
   Add `emptyGroup: '這個群組目前沒有你可以看到的成員。'` (this group has no current member you can see). In `style.ts`,
-  a frame with the class `empty` shows this text inside the frame, under the group name,
+  a frame or a plain group node with the class `empty` shows this text under the group name,
   wrapped to the frame width. It is one text, and it is true in both cases: no member is
   visible, or every visible member has left.
 - [ ] **Step 3.** Write failing tests for `TopBar` (React Testing Library): it shows the
   universe name; choosing depth 3 calls `update({ depth: 3 })`; switching line mode calls
   `update({ lineMode: 'multiple' })`; choosing a group kind calls `update({ groupBy })`;
   ticking a claim kind adds it to `kinds`; the group-by list holds only group kinds that
-  exist in the snapshot, plus `none`. These tests carry no case ID. Then the search tests,
+  exist in the snapshot, plus `none`, which comes first; the hint next to the select is
+  `strings.groupByNoneHint` for `none` and `strings.groupByKindHint` for a kind. These tests carry no case ID. Then the search tests,
   with the test universe, viewer `novel`:
 
   | Case ID | Limit | Typed text | Expected |
@@ -1779,8 +1999,9 @@ The saved value is a step id, not an index. So it stays right when steps are add
   | `NM-05` | `'all'` | 面具人 | Lists `mask` and does not list `xin`. Names are not combined. |
   | `NM-05` | `'all'` | 測試公會 | Lists group `guild`. A group is found by any of its visible names too. |
   | `NM-05` | 0 | 新公會 | Lists nothing |
-  | `PN-11` | 1 | 測試庚 | Lists `geng`, who is visible and has no level. Choosing it calls `update({ selected: 'entity:geng' })` and does not change the anchor. |
-  | `PN-11` | 1 | 測試己 | Lists `ji`, whose every tie toward `jia` has ended at this limit |
+  | `PN-11` | 1 | 測試庚 | Lists `geng`, who is visible and is level 3 from `jia`, so not on the map at depth 2. Choosing it calls `update({ selected: 'entity:geng' })` and does not change the anchor. |
+  | `PN-11` | 1 | 測試己 | Lists `ji`, who is level 4 at this limit, so not on the map at depth 2 |
+  | `PN-11` | 1 | 測試辛 | Lists `xin`, who is visible and has no level at this limit |
   | `PN-11` | 0 | 測試庚 | Lists nothing. `geng` is not visible yet. |
 
 - [ ] **Step 4.** Write `TopBar`: universe name, depth (1, 2, 3, all), line mode switch,
@@ -1788,7 +2009,7 @@ The saved value is a step id, not an index. So it stays right when steps are add
   lists visible entities and visible groups that have any visible name (the `names` list)
   whose `zh-TW` or `ja` text contains the typed text. Choosing one sets it as `selected`.
   The list does not depend on the map: a visible entity or group that is not drawn (no
-  level, past the depth, or every tie ended) is listed too. Choosing it opens its panel
+  level, or past the depth) is listed too. Choosing it opens its panel
   and does not change the anchor or the map (design 4.2).
   Add a legend, opened by a button in the top bar. It lists each line colour with its
   TW Mandarin name, in `KIND_ORDER`, with the relationship sub-types under
@@ -1805,7 +2026,7 @@ The saved value is a step id, not an index. So it stays right when steps are add
   | `SP-11` | In the notice, choose `p1v2` | `storage` has `p1v2` under `limitKey('test-universe', 'novel')`. `loadLimit` gives 1. The notice closes and the map is drawn with limit 1. |
   | `SP-11` | In the notice, choose "everything" | `storage` has `all`. `loadLimit` gives `'all'`. |
   | `SP-11` | The saved value is `p9v9`, which is not a step of `novel` | `loadLimit` gives `null`. The notice is shown again. |
-  | `SP-14` | The limit `'all'` is saved. Anchor `jia`, depth 2: 6 entity nodes (`jia`, `yi`, `mask`, `ji`, `bing`, `xin`). In the top bar selector, choose `p1v1`. | `storage` has `p1v1`. The map is drawn with limit 0: `ji` and `xin` are gone. 4 entity nodes are left (`jia`, `yi`, `mask`, `bing`). |
+  | `SP-14` | The limit `'all'` is saved. Anchor `jia`, depth 2: 6 entity nodes (`jia`, `yi`, `mask`, `ji`, `bing`, `xin`) and 3 group nodes (`house-a`, `shop`, `guild`). In the top bar selector, choose `p1v1`. | `storage` has `p1v1`. The map is drawn with limit 0: `ji`, `xin` and `guild` are gone. 4 entity nodes (`jia`, `yi`, `mask`, `bing`) and 2 group nodes (`house-a`, `shop`) are left. |
   | `SP-14` | The top bar selector | Lists the 4 steps of `novel`, in order, then "everything". It shows the saved limit as chosen. |
   | `SL-05` | A limit is chosen | `location.search` does not change. It has no `l`. |
 
@@ -1834,8 +2055,8 @@ Every panel has a close button and a **"設為中心"** (make this the anchor) b
 line, the anchor becomes the pair.
 
 `Panel` reads from `Visible`, not from the drawn elements. So a panel opens for every
-visible entity, group or pair, also when it is not on the map: it has no level, it is
-past the depth, or every tie toward the anchor has ended (design 4.2). Buttons in a panel
+visible entity, group or pair, also when it is not on the map: it has no level, or it is
+past the depth (design 4.2). Buttons in a panel
 that select another entity or pair work the same way. Opening such a panel changes only
 `selected`. The map stays as it is and nothing is highlighted (Task 13, rule 11). The
 "設為中心" button is there too, and only it puts the entity on the map.
@@ -1853,9 +2074,9 @@ are not shown. This is design 3.2: the events that back this claim.
 
 | Panel | Content, top to bottom |
 |---|---|
-| `NodePanel` | Name in TW Mandarin and Japanese. Other visible names of this entity (the `names` list without the current one). Groups. A **facts** block with the entity's claims of kind `fact`. Then claims grouped by the other node, each group a button that selects that pair. |
-| `LinePanel` | Both names. Then one block per claim kind, in `KIND_ORDER` (same-person, relationship, debt, address, thought, belief, other). A kind with no claim has no block. The heading of a kind block shows the kind and one count: every visible claim of that kind for the pair, current and ended, in all directions. For example "address: 2". Under the heading the claims are split by direction into up to three parts, in this order: **mutual**, **A toward B**, **B toward A**. A is the first node of the pair key. A part with no claim is not shown. A direction part has no count. Each claim shows its own **related events** (see `ClaimRow`). At the end of the panel comes the list **events with both** (`strings.eventsWithBoth`): every visible event that names both ends of the pair as participants, in `Visible` order (by event id, until step 3). This is one rule for every pair: two entities, two groups (the group-level events that name both groups), or an entity and a group. The two lists are different lists, and one event can be in both. |
-| `GroupPanel` | Name and kind. Other visible names of the group. Current members (from `membership`), each a button that selects the member. Then the ended block with the members who have left: the entities of the visible membership claims of this group that have `ended: true`, each a button too. An entity that left and joined again is listed once, as current. Claims of the group. Events of the group: the visible events that name the group as a participant, in `Visible` order. Events of its members are not listed. |
+| `NodePanel` | Name in TW Mandarin and Japanese. Other visible names of this entity (the `names` list without the current one). Groups: the groups it is a current member of (from `membership`), each a button that selects that group. Groups it has left are in the ended block. A **facts** block with the entity's claims of kind `fact`. Then claims grouped by the other node, each group a button that selects that pair. The other node can be a group. Membership claims are not listed there again: the groups block shows them. |
+| `LinePanel` | Both names. Then one block per claim kind, in `KIND_ORDER` (same-person, relationship, membership, debt, address, thought, belief, other). A pair of a member and its group has a membership block. A kind with no claim has no block. The heading of a kind block shows the kind and one count: every visible claim of that kind for the pair, current and ended, in all directions. For example "address: 2". Under the heading the claims are split by direction into up to three parts, in this order: **mutual**, **A toward B**, **B toward A**. A is the first node of the pair key. A part with no claim is not shown. A direction part has no count. Each claim shows its own **related events** (see `ClaimRow`). At the end of the panel comes the list **events with both** (`strings.eventsWithBoth`): every visible event that names both ends of the pair as participants, in `Visible` order (by event id, until step 3). This is one rule for every pair: two entities, two groups (the group-level events that name both groups), or an entity and a group. The two lists are different lists, and one event can be in both. |
+| `GroupPanel` | Name and kind. Other visible names of the group. **Part of** (`strings.partOf`, `'所屬群組'`, which the owner confirms in the PR): the groups this group is a current member of (from `membership`, under the id of this group), each a button that selects that group. With none, the block is not shown. Current members: every id whose list in `membership` holds this group, each a button that selects the member. A member is an entity or a child group. Then the ended block with the members who have left: the `from` nodes of the visible membership claims of this group that have `ended: true`, each a button too. A member that left and joined again is listed once, as current. A **facts** block with the group's claims of kind `fact`, as in `NodePanel`. Claims of the group, without its membership claims and its facts: the blocks above show them. Events of the group: the visible events that name the group as a participant, in `Visible` order. Events of its members are not listed. |
 
 Rules for all panels:
 
@@ -1897,13 +2118,17 @@ Rules for all panels:
   | `PN-10` | Line, `jia`–`yi` | | There are exactly 3 kind blocks, in the order relationship, address, thought. The heading of the address block shows the count 2. The relationship heading shows 1. The thought heading shows 2. No direction part shows a count. |
   | `PN-10` | Line, `wu`–`ji` | | The heading of the relationship block shows the count 1. `claim-ended` has ended and is still counted. |
   | `PN-11` | Group, `shop` | limit 1, anchor `jia`. Click the member button of `geng`. | `update` is called with `{ selected: 'entity:geng' }` only. The anchor is not in the call. |
-  | `PN-11` | Node, `geng` | limit 1, anchor `jia`. `geng` is not on the map. | The panel opens and shows 測試庚. It has the "設為中心" button. Clicking it calls `update` with the anchor `entity:geng`. |
-  | `PN-11` | Node, `ji` | limit 1, anchor `jia`. `ji` is not on the map. | The panel opens and shows 測試己. `claim-ended`'s label is inside the ended block. |
-  | `PN-13` | Line, `shop`–`guild` | | "Events with both" holds `ev-contract` only. "Related events" under `claim-group-group` holds `ev-contract`. |
-  | `PN-13` | Line, `shop`–`guild` | limit 0 | The panel lists `claim-group-group`. It has no "related events" list, and "events with both" is empty: `ev-contract` is learned at `p1v2`. |
+  | `PN-11` | Node, `geng` | limit 1, anchor `jia`, depth 2. `geng` is not on the map (level 3). | The panel opens and shows 測試庚. It has the "設為中心" button. Clicking it calls `update` with the anchor `entity:geng`. |
+  | `PN-11` | Node, `ji` | limit 1, anchor `jia`, depth 2. `ji` is not on the map (level 4). | The panel opens and shows 測試己. `claim-ended`'s label is inside the ended block. |
+  | `PN-13` | Line, `shop`–`guild` | | 2 kind blocks: relationship, then membership. `member-shop-guild` is in the membership block. "Events with both" holds `ev-contract` only. "Related events" under `claim-group-group` holds `ev-contract`. |
+  | `PN-13` | Line, `shop`–`guild` | limit 0 | The panel lists `claim-group-group` and has no membership block. It has no "related events" list, and "events with both" is empty: `ev-contract` is learned at `p1v2`. |
   | `PN-13` | Group, `shop` | | The events list holds `ev-contract` only. It does not hold `ev-undated` or `ev-swap-1`, which name the member `yi`. |
   | `PN-13` | Node, `yi`, then node `wu` | | The label of `ev-contract` is not in the document. A group-level event is not shown for a member. |
   | `PN-13` | Line, `jia`–`yi` | | "Events with both" still holds exactly `ev-adoption`, `ev-swap-1`, `ev-swap-2`. Not `ev-contract`. |
+  | `GR-30` | Group, `shop`, then group, `guild` | | The panel of `shop` has the block "part of" with a button for `guild`. The panel of `guild` lists `wu`, `ji` and `shop` as current members. Clicking `shop` calls `update({ selected: 'group:shop' })`. |
+  | `GR-30` | Group, `shop` | limit 0 | The panel has no "part of" block: the reader has not learned `member-shop-guild`. 加盟 is not in the document. |
+  | `GR-34` | Group, `shop` | The test adds a fact about group `shop` to the `Visible` value. | The label of the fact is inside the facts block of the panel. Without the added claim the panel has no facts block. |
+  | `PN-14` | Line, `yi`–`shop` | `selected` is `entity:yi\|group:shop` | Exactly 1 kind block: membership, with the count 1. `member-yi-shop` is in the part "A toward B". |
   | `PN-06` | Any | click "設為中心" | `update` is called with the right anchor. For a line it is the pair. |
   | `SL-11` | Line, `shop`–`guild` | `selected` is `group:guild\|group:shop`. Click "設為中心". | The panel lists `claim-group-group`. `update` is called with the pair anchor of group `guild` and group `shop`. |
 
@@ -1928,23 +2153,28 @@ Rules for all panels:
 
   | Case ID | Do | See |
   |---|---|---|
-  | | Open the page. Choose "everything" in the spoiler notice. | `jia` in the centre, depth 2. 6 entity nodes: `jia`, `yi`, `mask`, `ji`, `bing`, `xin`. A `same-person` line joins `xin` and `mask`. It is dashed. The `mask`–`ji` line is dashed too. |
-  | | Set depth to 1, then all | Nodes leave and come back. With all, `ding` and `wu` are added. `wu` is on ring 4. `geng` never shows. |
+  | | Open the page. Choose "everything" in the spoiler notice. | `jia` in the centre, depth 2, individual view. 6 entity nodes: `jia`, `yi`, `mask`, `ji`, `bing`, `xin`. 3 group nodes with their own shape: `house-a` on ring 1, `shop` and `guild` on ring 2. Membership lines join the members to them. A `same-person` line joins `xin` and `mask`. It is dashed. The `mask`–`ji` line is dashed too. |
+  | | Set depth to 1, then all | Nodes leave and come back. With all, `ding`, `wu`, `geng` and the group `temple` are added on ring 3, and the group `house-b` on ring 4. All 9 entities and all 5 groups show. |
   | | Double tap `bing`, depth 1 | `bing` in the centre. `jia` is gone. |
-  | `SL-11` | Group by company. Double tap the line between the frames of `shop` and `guild`. Then set group by to none. | Both frames sit at the centre, `guild` on the left and `shop` on the right, with their members inside. The line between them is still drawn. Both frames stay when group by is none. |
-  | `PN-07` | Press the browser's back button | `jia` is the anchor again |
-  | | Group by family | Frames appear. Members sit together. |
-  | | Tap a frame | The group panel opens |
+  | `PN-07` | Start: anchor `bing`, depth 1, group by none (the row before). Press the browser's back button once. | `jia` is the anchor again. Depth is all and group by is none, as they were when `bing` became the anchor: only a change of anchor makes a new history entry. 14 nodes show: 9 entities and 5 groups. |
+  | `SL-11` | Start: anchor `jia`, depth all, group by none. Find the plain group nodes `shop` and `guild`. One line joins them. Double tap that line. Then set depth to 1. | `guild` and `shop` sit at the centre as two plain nodes, side by side, `guild` on the left. Both have the anchor mark. The line between them is still drawn, with two parts: relationship and membership. At depth 1 the map has 6 nodes: the two groups, and `yi`, `geng`, `wu` and `ji` on ring 1. Each of the four has a membership line to its group. The `wu`–`ji` line is grey. |
+  | `SL-11`, `GR-32` | Start: the pair `shop`, `guild` is the anchor, depth 1, group by none. Set group by to company. | Two frames sit at the centre, side by side: `guild` on the left with `ji` and `wu` inside, `shop` on the right with `geng` and `yi` inside. The frame of `shop` is not inside the frame of `guild`, though `shop` is part of `guild`: the two ends of a pair are never nested. One line joins the two frames. The 4 membership lines are gone. No node is on ring 1. |
+  | `PN-07` | Start: the pair `shop`, `guild` is the anchor, depth 1, group by company. Press the browser's back button once. | `jia` is the anchor again, with depth all and group by none: the state in which the line was double tapped. 14 nodes show. |
+  | | Start: anchor `jia`, depth all, group by none. Set group by to family. | Frames appear for `house-a` and `house-b`. Their members sit together, and their membership lines are gone. `shop`, `guild` and `temple` stay plain nodes with membership lines. |
+  | | Group by none again | The two frames become two plain group nodes, and the membership lines come back. No node is on the map without a line or a frame that explains it. |
+  | `GR-23` | Set depth to all. Group by company. | The frame of `shop` is inside the frame of `guild`. `yi` and `geng` are in the inner frame, and `wu` and `ji` in the outer one. The line of `claim-group-group` joins the two frames. |
+  | `GR-26` | Keep group by company. Double tap the frame of `guild`. Set depth to 2, then to 1. | The frame of `guild` is at the centre. Depth 2: the frame of `shop` is inside it, with `yi` and `geng`, and all four entities sit on one circle. Depth 1: the frame of `shop` is a small empty frame inside the frame of `guild`. The owner judges here whether a frame nested in the anchor frame reads well. Press back after this. |
+  | | Tap a frame. Then tap a plain group node. Then tap a membership line. | The group panel opens each of the first two times. The line panel opens for the member and the group, with a membership block. |
   | | Switch to multiple lines | 3 curved lines between `jia` and `yi`: relationship, address, thought. Not 5. |
   | | Tap the address line of `jia`–`yi` | The line panel opens for the pair with both directions. The address claims are highlighted. |
   | `SP-11` | Clear the site data of the browser. Open the page. | The spoiler notice shows first. No map is drawn before a limit is chosen. Choose "everything": the map shows. Load the page again: no notice. |
   | | Tap `bing` | The node panel shows the fact about `bing`, with a "private" mark |
   | | Set depth to all. Look at the `wu`–`ji` line. | It is grey |
-  | `SP-10` | Keep depth all. Set "I have read up to" to the first step. | The `wu`–`ji` line is not grey. The `jia`–`ji` line is gone, and `ji` is on ring 5. `xin` is gone, and there is no `same-person` line. `mask` is still on ring 1. The panel of `bing` has no fact. |
+  | `SP-10` | Keep depth all. Set "I have read up to" to the first step. | The `wu`–`ji` line is not grey. The `jia`–`ji` line is gone, and `ji` is on ring 4. `xin` is gone, and there is no `same-person` line. `geng` and the group `temple` are gone. `mask` is still on ring 1. The panel of `bing` has no fact. |
   | `SL-03` | Keep the limit at the first step. Open `/?u=test-universe&a=entity:geng`. | `jia` in the centre, and a short notice that does not name `geng` |
-  | `LY-22` | Keep the limit at the first step. Open `/?u=test-universe&a=group:temple`. | The empty frame of `temple` at the centre, with its name and the text of `strings.emptyGroup` inside it. No other node. No "anchor replaced" notice. |
-  | `PN-11` | Set the limit to `p1v2`. Open `/?u=test-universe`. Type 測試庚 in the search box and choose `geng`. | The panel of `geng` opens. The map does not change and nothing is highlighted. `geng` is not drawn. |
-  | `PN-11` | In that panel, press "設為中心" | `geng` is alone in the centre |
+  | `LY-22` | Keep the limit at the first step. Open `/?u=test-universe&a=group:temple`. Then group by family. | First the plain node of `temple` at the centre, then the empty frame of `temple`. Both times its name and the text of `strings.emptyGroup` show. No other node. No "anchor replaced" notice. |
+  | `PN-11` | Set the limit to `p1v2`. Open `/?u=test-universe` (depth 2). Type 測試庚 in the search box and choose `geng`. | The panel of `geng` opens. The map does not change and nothing is highlighted. `geng` is not drawn: it is level 3. |
+  | `PN-11` | In that panel, press "設為中心" | `geng` is in the centre. The group `shop` is on ring 1. `yi`, `bing` and the group `guild` are on ring 2. |
   | `LY-23` | Press back. Open the group panel of `shop` from the search box, and click `geng` in the member list. Then search 測試己 and choose `ji`. | Each time the panel opens, and the map stays the same |
   | `SL-04` | Copy the address into a new tab | The same map |
   | `SL-05` | Copy the address into a private window, where nothing is saved | The spoiler notice shows. The address has no limit in it. The map then follows the limit chosen in that window. |
@@ -2004,6 +2234,12 @@ is designed. The sample is **not** the first data set of milestone 3.
   皇冠 edition. List every TW Mandarin name in `TO-VERIFY.md` for the owner to confirm.
 - [ ] **Step 3.** Groups of at least three kinds: family, company, temple. Membership
   claims for each entity, with a group change if one happens inside 第一部 or 第二部.
+  A group has no `parentId` (changed by PR #7). When the story says that a group is part
+  of another group, write a membership claim from the child group to the parent group,
+  with `learnAt`, a source and a certainty like any claim. Write at least one such claim
+  if the sources give one, so that a group inside a group can be seen on the map. If
+  none can be confirmed, write none and say so in `TO-VERIFY.md`. Never write a loop:
+  `checkDraft` gives `group-cycle`.
 - [ ] **Step 3b.** One entity or two (design 3.6). The main character's name change is
   shown openly, so she is one entity with names over time. Use two entities and a
   `same-person` claim only when the reader or a character takes two faces for different
@@ -2055,8 +2291,9 @@ is designed. The sample is **not** the first data set of milestone 3.
 - [ ] **Step 8.** Do this step after PR F is merged, because the screenshots need the map
   and the panels. Start from the new `main`. Run `pnpm check:cases --write`, then
   `pnpm check` and `pnpm build:snapshots`. Open
-  `http://localhost:5173/?u=bookworm` and save two screenshots: depth 2 grouped by family,
-  and one line panel.
+  `http://localhost:5173/?u=bookworm` and save three screenshots: depth 2 with group by
+  none (the individual view), depth 2 grouped by family (the framed view), and one line
+  panel.
 - [ ] **Step 9.** Commit: `feat(data): add a small 小書痴的下剋上 sample and a collection trial`.
   Push. Open PR G. In *Known gaps*, link `TO-VERIFY.md` and state the number of items in
   it. Link `TRIAL-NOTES.md`, name the trial pair, and ask the owner to confirm the pair

@@ -166,10 +166,10 @@ describe('computed values in the test universe', () => {
       }
     }
     const counts = importance(visible)
-    // `claim-group-group`, 3 memberships, `ev-contract`.
-    expect(counts.get('group:shop')).toBe(5)
-    // `claim-group-group`, 2 memberships, `ev-contract`.
-    expect(counts.get('group:guild')).toBe(4)
+    // `claim-group-group`, 3 memberships of its members, `member-shop-guild`, `ev-contract`.
+    expect(counts.get('group:shop')).toBe(6)
+    // `claim-group-group`, 2 memberships of its members, `member-shop-guild`, `ev-contract`.
+    expect(counts.get('group:guild')).toBe(5)
     // 9 claims and 4 events. `ev-contract` is not counted for `yi`.
     expect(counts.get('entity:yi')).toBe(13)
   })

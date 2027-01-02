@@ -18,7 +18,7 @@ export type VisibleName = { id: string; text: TextWithOriginal; kind: NameKind; 
 
 export type VisibleNode =
   | { type: 'entity'; id: string; name: Text; names: VisibleName[] }
-  | { type: 'group'; id: string; name: Text; names: VisibleName[]; kind: GroupKind; parentId?: string }
+  | { type: 'group'; id: string; name: Text; names: VisibleName[]; kind: GroupKind }
 
 export type VisibleClaim = SnapshotClaim & {
   /** The claim has an end, and the viewer can see that end. */
@@ -37,9 +37,14 @@ export type Visible = {
   events: SnapshotEvent[]
   orderLinks: SnapshotOrderLink[]
   /**
-   * entity id -> group ids, from visible membership claims that have not ended.
-   * In the order the entity joined them: by the claim's learnAt in the viewer's version,
-   * then by group id.
+   * member id -> group ids, from visible membership claims that have not ended.
+   * The member is an entity, or a child group that is part of a parent group. The key is
+   * the plain id: `checkDraft` makes sure that no entity and no group share an id.
+   * The group ids are in the order the member joined them: by the claim's learnAt in the
+   * viewer's version, then by group id.
+   *
+   * A group that the viewer may not see is never named here, because a claim with a
+   * hidden end is not a visible claim.
    */
   membership: Map<string, string[]>
 }
@@ -159,16 +164,7 @@ export function selectVisible(snapshot: Snapshot, viewer: Viewer): Visible {
     const ref: NodeRef = { type: 'group', id: group.id }
     const built = nodeVisible(ref) ? buildNames(ref) : undefined
     if (!built) continue
-    // A parent group that is not visible is not named.
-    const parentVisible =
-      group.parentId !== undefined && nodeVisible({ type: 'group', id: group.parentId })
-    nodes.push({
-      type: 'group',
-      id: group.id,
-      ...built,
-      kind: group.kind,
-      ...(parentVisible ? { parentId: group.parentId } : {}),
-    })
+    nodes.push({ type: 'group', id: group.id, ...built, kind: group.kind })
   }
 
   // Rules 3, 5, 7, 8 and 9 for claims.
@@ -210,19 +206,20 @@ export function selectVisible(snapshot: Snapshot, viewer: Viewer): Visible {
     .sort(byId)
 
   // Rule 11. "Joined first" means "learned first" until step 3.
+  // The member is an entity or a child group.
   const joined = new Map<string, { groupId: string; position: number }[]>()
   for (const claim of claims) {
     if (claim.kind !== 'membership' || claim.ended) continue
-    if (claim.from.type !== 'entity' || claim.to?.type !== 'group') continue
+    if (claim.to?.type !== 'group') continue
     const list = joined.get(claim.from.id) ?? []
     list.push({ groupId: claim.to.id, position: position(claim.learnAt) })
     joined.set(claim.from.id, list)
   }
   const membership = new Map<string, string[]>()
-  for (const entityId of [...joined.keys()].sort(compareText)) {
-    const list = joined.get(entityId) ?? []
+  for (const memberId of [...joined.keys()].sort(compareText)) {
+    const list = joined.get(memberId) ?? []
     list.sort((a, b) => a.position - b.position || compareText(a.groupId, b.groupId))
-    membership.set(entityId, [...new Set(list.map((item) => item.groupId))])
+    membership.set(memberId, [...new Set(list.map((item) => item.groupId))])
   }
 
   return { nodes, claims, events, orderLinks, membership }

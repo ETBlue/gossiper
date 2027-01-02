@@ -138,6 +138,25 @@ function name(id: string, owner: { type: 'entity' | 'group'; id: string }) {
   }
 }
 
+/** A membership of a child group in a parent group, learned at `p1v1`. */
+function groupMember(
+  id: string,
+  childId: string,
+  parentId: string,
+  more: Partial<Input['claims'][number]> = {},
+): Input['claims'][number] {
+  return {
+    id,
+    from: { type: 'group', id: childId },
+    to: { type: 'group', id: parentId },
+    kind: 'membership',
+    label: text('分支'),
+    learnAt: { ln: 'p1v1' },
+    ...proof,
+    ...more,
+  }
+}
+
 /** Finds a record by id. The test fails when it is missing. */
 function byId<T extends { id: string }>(list: T[], id: string): T {
   const found = list.find((item) => item.id === id)
@@ -272,13 +291,6 @@ describe('checkDraft', () => {
       'ev-1',
       (d) => {
         byId(d.events, 'ev-1').periodId = 'lost-era'
-      },
-    ],
-    [
-      'the parentId of a group',
-      'guild',
-      (d) => {
-        byId(d.groups, 'guild').parentId = 'nobody'
       },
     ],
     [
@@ -568,11 +580,34 @@ describe('checkDraft', () => {
     expect(short(problems)).toEqual([{ code: 'no-main-name', recordId: 'house' }])
   })
 
-  it('[GR-07] flags a membership that is not from an entity to a group', () => {
+  it('[GR-07] flags a membership that does not go to a group', () => {
     const problems = problemsAfter((d) => {
-      byId(d.claims, 'c-member').from = { type: 'group', id: 'house' }
+      byId(d.claims, 'c-member').to = { type: 'entity', id: 'yi' }
     })
     expect(short(problems)).toEqual([{ code: 'membership-shape', recordId: 'c-member' }])
+  })
+
+  it('[GR-07] flags a membership from a group to an entity', () => {
+    const problems = problemsAfter((d) => {
+      const claim = byId(d.claims, 'c-member')
+      claim.from = { type: 'group', id: 'guild' }
+      claim.to = { type: 'entity', id: 'jia' }
+    })
+    expect(short(problems)).toEqual([{ code: 'membership-shape', recordId: 'c-member' }])
+  })
+
+  it('[GR-18] accepts a membership from a child group to its parent group', () => {
+    const problems = problemsAfter((d) => {
+      d.claims.push(groupMember('m-guild-house', 'guild', 'house'))
+    })
+    expect(problems).toEqual([])
+  })
+
+  it('[SM-07] flags a same-person claim whose "from" is a group', () => {
+    const problems = problemsAfter((d) => {
+      byId(d.claims, 'c-same').from = { type: 'group', id: 'guild' }
+    })
+    expect(short(problems)).toEqual([{ code: 'same-person-shape', recordId: 'c-same' }])
   })
 
   it('[SM-07] flags a same-person claim that is not between two entities', () => {
@@ -582,11 +617,11 @@ describe('checkDraft', () => {
     expect(short(problems)).toEqual([{ code: 'same-person-shape', recordId: 'c-same' }])
   })
 
-  it('[DC-06] flags a fact whose "from" is a group', () => {
+  it('[DC-06] accepts a fact about a group', () => {
     const problems = problemsAfter((d) => {
       byId(d.claims, 'c-fact').from = { type: 'group', id: 'guild' }
     })
-    expect(short(problems)).toEqual([{ code: 'fact-shape', recordId: 'c-fact' }])
+    expect(problems).toEqual([])
   })
 
   it('[DC-10] flags a claim from a node to itself', () => {
@@ -596,10 +631,85 @@ describe('checkDraft', () => {
     expect(short(problems)).toEqual([{ code: 'self-claim', recordId: 'c-rel' }])
   })
 
-  it('[DC-11] flags a loop of group parents', () => {
+  it('[DC-11] flags a loop of group memberships that have no end', () => {
     const problems = problemsAfter((d) => {
-      byId(d.groups, 'guild').parentId = 'house'
-      byId(d.groups, 'house').parentId = 'guild'
+      d.claims.push(groupMember('m-guild-house', 'guild', 'house'))
+      d.claims.push(groupMember('m-house-guild', 'house', 'guild'))
+    })
+    expect(short(problems)).toEqual([
+      { code: 'group-cycle', recordId: 'guild' },
+      { code: 'group-cycle', recordId: 'house' },
+    ])
+  })
+
+  it('[DC-11] flags a loop of three groups, each group once', () => {
+    const problems = problemsAfter((d) => {
+      d.groups.push({ id: 'temple', kind: 'temple' })
+      d.names.push(name('name-temple', { type: 'group', id: 'temple' }))
+      d.claims.push(groupMember('m-guild-house', 'guild', 'house'))
+      d.claims.push(groupMember('m-house-temple', 'house', 'temple'))
+      d.claims.push(groupMember('m-temple-guild', 'temple', 'guild'))
+    })
+    expect(short(problems)).toEqual([
+      { code: 'group-cycle', recordId: 'guild' },
+      { code: 'group-cycle', recordId: 'house' },
+      { code: 'group-cycle', recordId: 'temple' },
+    ])
+  })
+
+  it('[DC-11] accepts a loop when one of its memberships has an end', () => {
+    // `guild` was part of `house` until `ev-1`. Later `house` became part of `guild`.
+    const problems = problemsAfter((d) => {
+      d.claims.push(
+        groupMember('m-guild-house', 'guild', 'house', {
+          happensUntil: { kind: 'event', id: 'ev-1' },
+        }),
+      )
+      d.claims.push(groupMember('m-house-guild', 'house', 'guild'))
+    })
+    expect(problems).toEqual([])
+  })
+
+  it('[DC-11] accepts a loop whose memberships are in two different versions', () => {
+    const problems = problemsAfter((d) => {
+      d.claims.push(groupMember('m-guild-house', 'guild', 'house', { appliesTo: ['ln'] }))
+      d.claims.push(
+        groupMember('m-house-guild', 'house', 'guild', {
+          appliesTo: ['manga'],
+          learnAt: { manga: 'm1' },
+        }),
+      )
+    })
+    expect(problems).toEqual([])
+  })
+
+  it('[DC-11] does not count claims between two groups that are not memberships', () => {
+    const rival = (id: string, from: string, to: string): Input['claims'][number] => ({
+      id,
+      from: { type: 'group', id: from },
+      to: { type: 'group', id: to },
+      kind: 'relationship',
+      relationshipType: 'rivalry',
+      direction: 'one-way',
+      label: text('競爭'),
+      learnAt: { ln: 'p1v1' },
+      ...proof,
+    })
+    const problems = problemsAfter((d) => {
+      d.claims.push(rival('r-guild-house', 'guild', 'house'))
+      d.claims.push(rival('r-house-guild', 'house', 'guild'))
+    })
+    expect(problems).toEqual([])
+  })
+
+  it('[DC-11] does not flag a parent group that is outside the loop', () => {
+    const problems = problemsAfter((d) => {
+      d.groups.push({ id: 'temple', kind: 'temple' })
+      d.names.push(name('name-temple', { type: 'group', id: 'temple' }))
+      d.claims.push(groupMember('m-guild-house', 'guild', 'house'))
+      d.claims.push(groupMember('m-house-guild', 'house', 'guild'))
+      // `guild` is also part of `temple`. `temple` is part of nothing.
+      d.claims.push(groupMember('m-guild-temple', 'guild', 'temple'))
     })
     expect(short(problems)).toEqual([
       { code: 'group-cycle', recordId: 'guild' },
@@ -617,9 +727,12 @@ describe('checkDraft', () => {
     ])
   })
 
-  it('[DC-11] accepts a parent chain with no loop', () => {
+  it('[DC-11] accepts a chain of group memberships with no loop', () => {
     const problems = problemsAfter((d) => {
-      byId(d.groups, 'guild').parentId = 'house'
+      d.groups.push({ id: 'temple', kind: 'temple' })
+      d.names.push(name('name-temple', { type: 'group', id: 'temple' }))
+      d.claims.push(groupMember('m-guild-house', 'guild', 'house'))
+      d.claims.push(groupMember('m-house-temple', 'house', 'temple'))
     })
     expect(problems).toEqual([])
   })

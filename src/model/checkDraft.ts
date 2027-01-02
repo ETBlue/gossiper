@@ -199,9 +199,6 @@ function checkRefs(draft: DraftUniverse, index: Index): DraftProblem[] {
     }
     if (event.periodId !== undefined) need(event.id, 'periodId', 'period', event.periodId)
   }
-  for (const group of draft.groups) {
-    if (group.parentId !== undefined) need(group.id, 'parentId', 'group', group.parentId)
-  }
   for (const period of draft.periods) {
     if (period.parentId !== undefined) need(period.id, 'parentId', 'period', period.parentId)
   }
@@ -415,11 +412,12 @@ function checkClaimShapes(draft: DraftUniverse): DraftProblem[] {
   const problems: DraftProblem[] = []
   for (const claim of draft.claims) {
     const { id, kind, from, to } = claim
-    if (kind === 'membership' && !(from.type === 'entity' && to?.type === 'group')) {
+    // The member is an entity or a child group. So only "to" is checked.
+    if (kind === 'membership' && to?.type !== 'group') {
       problems.push({
         code: 'membership-shape',
         recordId: id,
-        message: `the membership "${id}" must go from an entity to a group`,
+        message: `the membership "${id}" must go to a group, from an entity or from a child group`,
       })
     }
     if (kind === 'same-person' && !(from.type === 'entity' && to?.type === 'entity')) {
@@ -429,13 +427,7 @@ function checkClaimShapes(draft: DraftUniverse): DraftProblem[] {
         message: `the same-person claim "${id}" must be between two entities`,
       })
     }
-    if (kind === 'fact' && from.type !== 'entity') {
-      problems.push({
-        code: 'fact-shape',
-        recordId: id,
-        message: `the "from" of the fact "${id}" must be an entity`,
-      })
-    }
+    // A fact has no shape rule: it can be about an entity or about a group.
     if (to && from.type === to.type && from.id === to.id) {
       problems.push({
         code: 'self-claim',
@@ -447,29 +439,68 @@ function checkClaimShapes(draft: DraftUniverse): DraftProblem[] {
   return problems
 }
 
-/** Flags every record that is part of a loop of parents. */
-function checkParentLoops(
-  what: string,
-  records: { id: string; parentId?: string | undefined }[],
-): DraftProblem[] {
-  const parentOf = new Map(records.map((r) => [r.id, r.parentId]))
+/** Flags every period that is part of a loop of parents. */
+function checkPeriodLoops(draft: DraftUniverse): DraftProblem[] {
+  const parentOf = new Map(draft.periods.map((period) => [period.id, period.parentId]))
   const problems: DraftProblem[] = []
-  for (const record of records) {
+  for (const period of draft.periods) {
     const seen = new Set<string>()
-    let current = record.parentId
-    while (current !== undefined && current !== record.id && !seen.has(current)) {
+    let current = period.parentId
+    while (current !== undefined && current !== period.id && !seen.has(current)) {
       seen.add(current)
       current = parentOf.get(current)
     }
-    if (current === record.id) {
+    if (current === period.id) {
       problems.push({
         code: 'group-cycle',
-        recordId: record.id,
-        message: `the parentId of the ${what} "${record.id}" leads back to "${record.id}"`,
+        recordId: period.id,
+        message: `the parentId of the period "${period.id}" leads back to "${period.id}"`,
       })
     }
   }
   return problems
+}
+
+/**
+ * Flags every group that is part of a loop of parent groups.
+ * A child group is joined to its parent by a membership claim from the child to the parent.
+ *
+ * Only memberships that hold at the same time can form a loop. This check cannot compare
+ * in-world times yet. So it counts only a membership with no `happensUntil`: it never ends,
+ * so it holds together with every other such membership. It also looks at one version at
+ * a time, because two claims in two different versions never hold together.
+ */
+function checkGroupLoops(draft: DraftUniverse): DraftProblem[] {
+  const inLoop = new Set<string>()
+  for (const version of draft.versions) {
+    // child group id -> the ids of its parent groups in this version.
+    const parentsOf = new Map<string, string[]>()
+    for (const claim of draft.claims) {
+      if (claim.kind !== 'membership' || claim.happensUntil !== undefined) continue
+      if (claim.from.type !== 'group' || claim.to?.type !== 'group') continue
+      if (!appliesToVersion(claim, version.id)) continue
+      parentsOf.set(claim.from.id, [...(parentsOf.get(claim.from.id) ?? []), claim.to.id])
+    }
+    // A group is in a loop when a walk over parents that starts at it comes back to it.
+    for (const start of parentsOf.keys()) {
+      const seen = new Set<string>()
+      const queue = [...(parentsOf.get(start) ?? [])]
+      while (queue.length > 0) {
+        const current = queue.pop()
+        if (current === undefined || seen.has(current)) continue
+        seen.add(current)
+        queue.push(...(parentsOf.get(current) ?? []))
+      }
+      if (seen.has(start)) inLoop.add(start)
+    }
+  }
+  return draft.groups
+    .filter((group) => inLoop.has(group.id))
+    .map((group) => ({
+      code: 'group-cycle',
+      recordId: group.id,
+      message: `the memberships of the group "${group.id}" in its parent groups lead back to "${group.id}"`,
+    }))
 }
 
 /**
@@ -546,8 +577,8 @@ export function checkDraft(draft: DraftUniverse): DraftProblem[] {
     ...checkMainNames(draft),
     ...checkClaimShapes(draft),
     ...checkOrderLinks(draft),
-    ...checkParentLoops('group', draft.groups),
-    ...checkParentLoops('period', draft.periods),
+    ...checkGroupLoops(draft),
+    ...checkPeriodLoops(draft),
   ]
   // The last check needs a draft that the checks above accept.
   return problems.length > 0 ? problems : checkNodesLearnedFirst(draft)

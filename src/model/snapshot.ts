@@ -83,7 +83,6 @@ export const SnapshotEntity = z.strictObject({
 export const SnapshotGroup = z.strictObject({
   id: Id,
   kind: GroupKind,
-  parentId: Id.optional(),
   learnAt: SnapshotLearnAt,
 })
 

@@ -70,6 +70,7 @@ const claimIds = [
   'member-wu-guild',
   'member-ji-guild',
   'member-geng-shop',
+  'member-shop-guild',
 ]
 
 describe('the test universe', () => {
@@ -91,7 +92,7 @@ describe('the test universe', () => {
       entities: 9,
       groups: 5,
       names: 16,
-      claims: 28,
+      claims: 29,
       events: 8,
       periods: 1,
       orderLinks: 1,
