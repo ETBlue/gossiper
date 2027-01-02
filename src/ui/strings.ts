@@ -60,7 +60,6 @@ export const strings = {
   anchorReplaced: '連結指定的中心目前無法顯示，已改用預設的中心。',
   nothingToShow: '以你目前的閱讀進度，還沒有可以顯示的角色。',
   emptyGroup: '這個群組目前沒有你可以看到的成員。',
-  dismiss: '關閉提示',
 
   // The spoiler notice.
   spoilerTitle: '先告訴我們你讀到哪裡',

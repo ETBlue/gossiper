@@ -115,7 +115,8 @@ beforeEach(() => {
 afterEach(cleanup)
 
 describe('GraphCanvas: clicks and updates', () => {
-  const tap = (event: unknown) => fake.handlers.get('tap')?.(event)
+  // The map listens to the single tap, so that a double tap does not select first.
+  const tap = (event: unknown) => fake.handlers.get('onetap')?.(event)
   const shown = (onSelect: (target: SelectTarget) => void, elements = map) =>
     render(<GraphCanvas elements={elements} onSelect={onSelect} />)
 
@@ -204,6 +205,12 @@ describe('GraphCanvas: clicks and updates', () => {
       { type: 'edge', id: 'entity:a|entity:b' },
       { type: 'node', key: 'group:g' },
     ])
+  })
+
+  it('[PN-15] does not select on the first tap of a double tap: it listens to the single tap only', () => {
+    render(<GraphCanvas elements={map} onSelect={() => {}} onAnchor={() => {}} />)
+    expect(fake.handlers.has('onetap')).toBe(true)
+    expect(fake.handlers.has('tap')).toBe(false)
   })
 })
 

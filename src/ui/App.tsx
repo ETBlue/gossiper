@@ -17,7 +17,7 @@ import { TopBar } from './TopBar'
 
 type Loaded = { universeId?: string; snapshot?: Snapshot; error?: string }
 /** The tools of the development server, and the hand-made map when the address asks for one. */
-type Dev = { demo?: Visible }
+type Dev = { demo?: Visible; change?: (visible: Visible) => Visible }
 
 type Props = {
   /** Where the reader's limit is kept. The default is the storage of the browser. */
@@ -66,7 +66,10 @@ export default function App({ storage = deviceStorage() }: Props) {
       let current = true
       void import('./devView').then((tools) => {
         const demo = tools.readDevView(window.location.search).demo
-        if (current) setDevState(demo === 'forty' ? { demo: tools.fortyNodes() } : {})
+        if (!current) return
+        if (demo === 'forty') setDevState({ demo: tools.fortyNodes() })
+        else if (demo === 'group-fact') setDevState({ change: tools.withGroupFact })
+        else setDevState({})
       })
       return () => {
         current = false
@@ -89,6 +92,7 @@ export default function App({ storage = deviceStorage() }: Props) {
   // What was loaded for another universe is not used.
   const { snapshot, error } = loaded.universeId === universeId ? loaded : ({} as Loaded)
   const demo = devState?.demo
+  const change = devState?.change
   const version = snapshot?.versions.find((each) => each.isDefault) ?? snapshot?.versions[0]
   const key = snapshot && version ? limitKey(snapshot.id, version.id) : ''
   const limit = useMemo(() => {
@@ -102,8 +106,10 @@ export default function App({ storage = deviceStorage() }: Props) {
 
   const visible = useMemo(() => {
     if (!snapshot || !version || limit === null) return undefined
-    return demo ?? selectVisible(snapshot, { versionId: version.id, limit })
-  }, [snapshot, version, limit, demo])
+    if (demo) return demo
+    const selected = selectVisible(snapshot, { versionId: version.id, limit })
+    return change ? change(selected) : selected
+  }, [snapshot, version, limit, demo, change])
 
   const view = useMemo(() => {
     if (!snapshot || !visible) return undefined

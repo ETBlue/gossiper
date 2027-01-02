@@ -80,7 +80,10 @@ export function GraphCanvas({ elements, onSelect, onAnchor }: Props) {
       const id = target.id()
       return target.isNode() ? { type: 'node', key: id } : { type: 'edge', id }
     }
-    cy.on('tap', (event) => latest.current.onSelect(targetOf(event)))
+    // `onetap` comes a moment after a tap that is not the first half of a double tap.
+    // A plain `tap` would select first. The panel then opens, the map is fitted to the
+    // smaller area, and the second tap lands on another place.
+    cy.on('onetap', (event) => latest.current.onSelect(targetOf(event)))
     cy.on('dbltap', (event) => {
       const target = targetOf(event)
       if (target !== null) latest.current.onAnchor?.(target)

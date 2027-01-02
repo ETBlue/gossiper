@@ -45,7 +45,7 @@ type Props = {
   /** Where the related events are looked up. Only events the reader may see are in it. */
   visible: Visible
   sources: Sources
-  /** Short form: no sources and no related events. The line panel has them. */
+  /** Short form: no certainty, no sources and no related events. The line panel has them. */
   brief?: boolean
   /** A short text before the label, for example the kind or the direction. */
   lead?: string
@@ -71,7 +71,7 @@ export function ClaimRow({ claim, visible, sources, brief = false, lead }: Props
       </p>
       {claim.note && <p className="claim-note">{claim.note['zh-TW']}</p>}
       <ul className="claim-marks">
-        <li className="chip" data-mark="certainty">{strings.certainties[claim.certainty]}</li>
+        {!brief && <li className="chip" data-mark="certainty">{strings.certainties[claim.certainty]}</li>}
         {claim.private && <li className="chip chip-private" data-mark="private">{strings.privateMark}</li>}
         {claim.ended && <li className="chip chip-ended" data-mark="ended">{strings.endedMark}</li>}
         {claim.tone && <li className="chip" data-mark="tone">{strings.tones[claim.tone]}</li>}

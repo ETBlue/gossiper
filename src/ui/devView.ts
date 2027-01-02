@@ -5,18 +5,44 @@ import type { Visible, VisibleClaim, VisibleNode } from '../view/selectVisible'
  * Tools for the development server only. The built app does not hold this file.
  *
  * The real settings are in `src/state/settings.ts`, and the reader's limit is in
- * `src/state/readerLimit.ts`. One key of the address exists only here: `demo=forty`
- * shows a hand-made map of 40 nodes in place of the snapshot. It is kept to take
- * screenshots of a crowded map, which the test universe cannot show.
+ * `src/state/readerLimit.ts`. One key of the address exists only here, `demo`, for
+ * screenshots of what the test universe cannot show:
+ *
+ * - `demo=forty` shows a hand-made map of 40 nodes in place of the snapshot.
+ * - `demo=group-fact` adds one fact about every visible group of kind `company`.
+ *   The test universe has no fact about a group.
  */
 export type DevView = {
-  /** `forty`: a hand-made map of 40 nodes in 3 frames, in place of the snapshot. */
   demo?: string
 }
 
 export function readDevView(search: string): DevView {
   const demo = new URLSearchParams(search).get('demo')
   return demo ? { demo } : {}
+}
+
+/** The visible records, with one more fact about every group of kind `company`. */
+export function withGroupFact(visible: Visible): Visible {
+  const template = visible.claims[0]
+  if (!template) return visible
+  const facts = visible.nodes
+    .filter((node) => node.type === 'group' && node.kind === 'company')
+    .map((group): VisibleClaim => ({
+      id: `demo-fact-${group.id}`,
+      from: { type: 'group', id: group.id },
+      direction: 'none',
+      kind: 'fact',
+      label: { 'zh-TW': '開業一百年的老字號' },
+      timeBasis: 'stated',
+      eventIds: [],
+      learnAt: template.learnAt,
+      knownBy: [],
+      certainty: 'canon',
+      sources: template.sources,
+      ended: false,
+      private: false,
+    }))
+  return { ...visible, claims: [...visible.claims, ...facts] }
 }
 
 /**
