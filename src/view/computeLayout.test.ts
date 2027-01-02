@@ -343,6 +343,55 @@ describe('computeLayout: the individual view', () => {
     expect(gap).toBeGreaterThanOrEqual(MIN_NODE_GAP - 0.001)
   })
 
+  it('[LY-10] counts the last node and the first node of a ring as neighbours', () => {
+    // Three sectors, in this order: family `fa` (weight 1), family `fm` (weight 20) and
+    // "" (weight 1). Ring 1 holds only `q` (in `fa`) and `p` (no frame). The 20 nodes of
+    // `fm` are on ring 2. So `q` is just after the top and `p` just before it: they are
+    // 2π / 22 apart across the top, and far apart the other way round.
+    const many = Array.from({ length: 20 }, (_, i) => `n${String(i).padStart(2, '0')}`)
+    const visible = made({
+      entities: ['a', 'p', 'q', ...many],
+      groups: { fa: 'family', fm: 'family' },
+      ties: [['a', 'p'], ['a', 'q'], ...many.map((id): [string, string] => ['p', id])],
+      members: [['q', 'fa'], ...many.map((id): [string, string] => [id, 'fm'])],
+    })
+    const result = lay(visible, node(entity('a')), 'all', 'family')
+    expect(ringOrder(result, 1)).toEqual(['entity:q', 'entity:p'])
+    expect(onRing(result, 2)).toHaveLength(20)
+    expect(turn(pos(result.layout, 'entity:q'))).toBeCloseTo(Math.PI / 22, 6)
+    expect(turn(pos(result.layout, 'entity:p'))).toBeCloseTo(2 * Math.PI - Math.PI / 22, 6)
+    expect(need(result.layout.rings, 1)).toBeCloseTo(45 / Math.sin(Math.PI / 22), 6)
+    const gap = distance(pos(result.layout, 'entity:q'), pos(result.layout, 'entity:p'))
+    expect(gap).toBeGreaterThanOrEqual(MIN_NODE_GAP - 0.001)
+  })
+
+  it('[LY-07] gives the same layout when the input is in another order', () => {
+    const visible = at('all')
+    // A fixed other order: every list is turned round. Nothing here is random.
+    const shuffled: Visible = {
+      ...visible,
+      nodes: [...visible.nodes].reverse(),
+      claims: [...visible.claims].reverse(),
+    }
+    const lists = (layout: Layout) => ({
+      positions: [...layout.positions],
+      frames: [...layout.frames],
+      rings: [...layout.rings],
+      anchorCentres: [...layout.anchorCentres],
+    })
+    const anchors = [jia, node(group('guild')), pair(group('shop'), group('guild'))]
+    for (const anchor of anchors) {
+      for (const groupBy of ['none', 'family', 'company'] as const) {
+        const levels = computeLevels(visible, anchor, 'all')
+        const turned = new Map([...levels].reverse())
+        const normal = computeLayout(visible, levels, anchor, groupBy)
+        const other = computeLayout(shuffled, turned, anchor, groupBy)
+        // The lists keep the order of the keys of each Map, so that order is compared too.
+        expect(lists(other)).toEqual(lists(normal))
+      }
+    }
+  })
+
   it('[LY-12] gives an empty layout for empty levels, in both views', () => {
     for (const groupBy of ['none', 'family'] as const) {
       const layout = computeLayout(at('all'), new Map(), jia, groupBy)
@@ -370,6 +419,22 @@ describe('computeLayout: frames and sectors', () => {
     const fam1 = turns(['b1', 'b2'])
     const fam2 = turns(['c1', 'c2'])
     expect(Math.max(...fam1)).toBeLessThan(Math.min(...fam2))
+  })
+
+  it('[LY-08] orders the sectors by frame id, with the nodes that have no frame last', () => {
+    // Ring 1 holds `b` (family `fz`), `c` (family `fb`) and `u` (no frame). Each sector
+    // is one third of the circle. The order from the top, clockwise: `fb`, `fz`, "".
+    const visible = made({
+      entities: ['a', 'b', 'c', 'u'],
+      groups: { fz: 'family', fb: 'family' },
+      ties: [['a', 'b'], ['a', 'c'], ['a', 'u']],
+      members: [['b', 'fz'], ['c', 'fb']],
+    })
+    const result = lay(visible, node(entity('a')), 'all', 'family')
+    expect(ringOrder(result, 1)).toEqual(['entity:c', 'entity:b', 'entity:u'])
+    expect(turn(pos(result.layout, 'entity:c'))).toBeCloseTo(Math.PI / 3, 6)
+    expect(turn(pos(result.layout, 'entity:b'))).toBeCloseTo(Math.PI, 6)
+    expect(turn(pos(result.layout, 'entity:u'))).toBeCloseTo((5 * Math.PI) / 3, 6)
   })
 
   it('[LY-08] draws the two families of the test universe as frames', () => {
@@ -644,6 +709,21 @@ describe('computeLayout: a group as the anchor', () => {
     expect(layout.positions.size).toBe(0)
     expect(layout.rings.size).toBe(0)
     expect(Object.fromEntries(layout.anchorCentres)).toEqual({ temple: { x: 0, y: 0 } })
+  })
+
+  it('[LY-18] gives an empty anchor frame no place and no sector', () => {
+    // Anchor group `g` has no member. `x` is joined to it by a claim, and is in family `f`.
+    const visible = made({
+      entities: ['x'],
+      groups: { g: 'company', f: 'family' },
+      ties: [['x', 'g']],
+      members: [['x', 'f']],
+    })
+    const { layout } = lay(visible, node(group('g')), 'all', 'family')
+    expect(frames(layout)).toEqual({ f: ['entity:x'], g: [] })
+    expect(keys(layout)).toEqual(['entity:x'])
+    // The sector of `f` is the full circle, so `x` is at the bottom of ring 1.
+    expectAt(layout, 'entity:x', 0, 180)
   })
 
   it('[LY-18] gives one plain node for the same anchor in the individual view', () => {

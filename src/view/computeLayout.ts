@@ -142,11 +142,16 @@ export function computeLayout(
   /** Node key -> the id of the frame that the node is directly inside. */
   const holders = new Map<string, string>()
 
-  /** True when frame `inner` is frame `outer`, or is inside it at this moment. */
+  /**
+   * True when frame `inner` is frame `outer`, or is inside it at this moment.
+   * The walk stops at a frame it has already seen, so it always ends.
+   */
   const isInside = (inner: string, outer: string): boolean => {
+    const seen = new Set<string>()
     let current: string | undefined = inner
-    while (current !== undefined) {
+    while (current !== undefined && !seen.has(current)) {
       if (current === outer) return true
+      seen.add(current)
       current = holders.get(GROUP_PREFIX + current)
     }
     return false
@@ -183,7 +188,9 @@ export function computeLayout(
   const pathOf = (key: string): string[] => {
     const path: string[] = []
     let holder = holders.get(key)
-    while (holder !== undefined) {
+    // The holders never form a loop. The second check makes the walk end even if a
+    // later change breaks that, so a test fails and does not hang.
+    while (holder !== undefined && !path.includes(holder)) {
       path.unshift(holder)
       holder = holders.get(GROUP_PREFIX + holder)
     }
@@ -291,8 +298,8 @@ export function computeLayout(
         angles.set(key, sector.start + (sector.span * (i + 0.5)) / ringNodes.length)
       })
     }
+    // The centre radius is 0 or more, so this is never less than `level * RING_GAP`.
     const ringRadius = Math.max(
-      level * RING_GAP,
       before + RING_GAP,
       radiusForGap([...angles.values()]),
     )
