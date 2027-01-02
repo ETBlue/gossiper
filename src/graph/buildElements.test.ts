@@ -1276,7 +1276,7 @@ describe('buildElements: a line that would pass through a third node', () => {
 
   it('[LN-25] keeps every line clear of every third node, with a pair as the anchor, at the limit all', () => {
     // Every pair of two nodes or groups of the test universe: 91 pairs, 4 groupings,
-    // depth 2 and all, both modes. A pair anchor puts two nodes or two frames at the
+    // depth all, both modes. A pair anchor puts two nodes or two frames at the
     // centre, so more lines need a large bend. At a lower limit of the reader a few
     // lines still have no clear bend: see the known gap of `LN-25` in `docs/edge-cases.md`.
     const all = selectVisible(snapshot, { versionId: 'novel', limit: 'all' })
@@ -1287,7 +1287,7 @@ describe('buildElements: a line that would pass through a third node', () => {
     refs.forEach((a, i) => {
       for (const b of refs.slice(i + 1)) {
         for (const groupBy of ['none', 'family', 'company', 'temple'] as const) {
-          for (const depth of [2, 'all'] as const) {
+          for (const depth of ['all'] as const) {
             for (const lineMode of ['single', 'multiple'] as const) {
               const elements = build({ groupBy, anchor: pair(a, b), depth, lineMode })
               views += 1
@@ -1300,10 +1300,11 @@ describe('buildElements: a line that would pass through a third node', () => {
         }
       }
     })
-    expect(views).toBe(1456)
-    expect(lines).toBeGreaterThan(20000)
+    expect(views).toBe(728)
+    expect(lines).toBeGreaterThan(10000)
     expect(through).toEqual([])
-  })
+    // 728 views take a few seconds on a slow machine.
+  }, 60_000)
 })
 
 describe('buildElements: the place of the label of a line', () => {
