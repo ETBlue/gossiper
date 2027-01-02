@@ -6,6 +6,7 @@ import { Snapshot, type SnapshotClaim, type SnapshotName } from '../model/snapsh
 import { computeLevels, type Anchor, type Depth } from './computeLevels'
 import {
   computeLayout,
+  type FrameShape,
   MIN_NODE_GAP,
   PAIR_GAP,
   RING_GAP,
@@ -547,7 +548,8 @@ describe('computeLayout: frames and sectors', () => {
     expect(levels.get('group:c')).toBe(3)
     expect(layout.frames.get('c')).toEqual([])
     expect(layout.frames.get('a')).toEqual(['entity:x1', 'group:c'])
-    expectAt(layout, 'group:c', 0, 540)
+    // `c` is in the sector of `a`, so it has the same direction as `x1`.
+    expectAt(layout, 'group:c', 540, 0)
     expectAt(layout, 'entity:x1', 180, 0)
     expectAt(layout, 'entity:x2', -180, 0)
     expect(layout.rings.get(2)).toBe(360)
@@ -830,5 +832,469 @@ describe('computeLayout: a pair anchor with a group, in the framed view', () => 
     // The test universe: `shop` is part of `guild`, and it is not in the list of `guild`.
     const real = lay(at('all'), shopGuild, 1, 'temple').layout
     expect(real.frames.get('guild')).not.toContain('group:shop')
+  })
+})
+
+// ---------------------------------------------------------------------------
+// The shape of every frame.
+// ---------------------------------------------------------------------------
+
+type Band = FrameShape & { shape: 'band' }
+
+/** The shape of a frame. The test fails when it is missing. */
+function shapeOf(layout: Layout, id: string): FrameShape {
+  const shape = layout.shapes.get(id)
+  if (!shape) throw new Error(`there is no shape for "${id}"`)
+  return shape
+}
+
+/** The band of a frame. The test fails when the shape is not a band. */
+function bandOf(layout: Layout, id: string): Band {
+  const shape = shapeOf(layout, id)
+  if (shape.shape !== 'band') throw new Error(`the shape of "${id}" is "${shape.shape}"`)
+  return shape
+}
+
+/** True when the point is inside the shape or on its edge. */
+function covers(shape: FrameShape, point: Point): boolean {
+  const dx = point.x - shape.centre.x
+  const dy = point.y - shape.centre.y
+  if (shape.shape === 'empty') {
+    return Math.abs(dx) <= shape.width / 2 && Math.abs(dy) <= shape.height / 2
+  }
+  const r = Math.hypot(dx, dy)
+  if (shape.shape === 'circle') return r <= shape.radius
+  if (shape.hub !== undefined && r <= shape.hub) return true
+  if (r < shape.inner || r > shape.outer) return false
+  const full = 2 * Math.PI
+  const fromStart = (((Math.atan2(dy, dx) - shape.start) % full) + full) % full
+  return fromStart <= shape.end - shape.start
+}
+
+/** The largest size of a node is 70, so its edge is at most 35 from its centre. */
+const NODE_REACH = 35
+
+/** True when the shape covers the centre of the node, or any point of its edge. */
+function reaches(shape: FrameShape, point: Point): boolean {
+  if (covers(shape, point)) return true
+  for (let i = 0; i < 72; i += 1) {
+    const angle = (2 * Math.PI * i) / 72
+    const edge = { x: point.x + NODE_REACH * Math.cos(angle), y: point.y + NODE_REACH * Math.sin(angle) }
+    if (covers(shape, edge)) return true
+  }
+  return false
+}
+
+/** True when band `inner` lies inside band `outer`, and no edge of the two is shared. */
+function bandInside(inner: Band, outer: Band): boolean {
+  const wholeOuter = outer.end - outer.start >= 2 * Math.PI - 1e-9
+  return (
+    (wholeOuter || (inner.start > outer.start && inner.end < outer.end)) &&
+    inner.inner > outer.inner &&
+    inner.outer < outer.outer
+  )
+}
+
+/** Every key inside a frame, directly or through nested frames, that has a position. */
+function heldBy(layout: Layout, id: string): string[] {
+  return (layout.frames.get(id) ?? []).flatMap((key) => {
+    const nestedId = key.startsWith('group:') ? key.slice('group:'.length) : ''
+    const nested = layout.frames.get(nestedId)
+    return nested && nested.length > 0 ? heldBy(layout, nestedId) : [key]
+  })
+}
+
+/**
+ * Checks every frame against every node that has a position: a shape covers the centre
+ * of each node it holds, and it does not reach a node that it does not hold.
+ */
+function expectClearFrames(layout: Layout) {
+  for (const [id, shape] of layout.shapes) {
+    const held = new Set(heldBy(layout, id))
+    for (const [key, point] of layout.positions) {
+      if (key === `group:${id}`) continue
+      if (held.has(key)) expect(covers(shape, point), `${id} covers ${key}`).toBe(true)
+      else expect(reaches(shape, point), `${id} reaches ${key}`).toBe(false)
+    }
+  }
+}
+
+const QUARTER = Math.PI / 2
+
+/** Entity `z` is joined to 2 direct members of family `p` and to 6 members of family `q`, which is part of `p`. */
+const twoPlusSix = made({
+  entities: ['z', 'd1', 'd2', 'n1', 'n2', 'n3', 'n4', 'n5', 'n6'],
+  groups: { p: 'family', q: 'family' },
+  ties: ['d1', 'd2', 'n1', 'n2', 'n3', 'n4', 'n5', 'n6'].map((id) => ['z', id] as [string, string]),
+  members: [
+    ['q', 'p'], ['d1', 'p'], ['d2', 'p'],
+    ...['n1', 'n2', 'n3', 'n4', 'n5', 'n6'].map((id) => [id, 'q'] as [string, string]),
+  ],
+})
+
+describe('computeLayout: the shape of a frame on the rings', () => {
+  it('[GR-36] gives a frame on one ring a band around that ring', () => {
+    const { layout } = lay(twoFamilies, node(entity('a')), 'all', 'family')
+    const band = bandOf(layout, 'fam-1')
+    expect(band.centre).toEqual({ x: 0, y: 0 })
+    expect(band.inner).toBe(130)
+    expect(band.outer).toBe(230)
+    expect(band.start).toBeCloseTo(-QUARTER + 5 / 230, 6)
+    expect(band.end).toBeCloseTo(QUARTER - 5 / 230, 6)
+    expect(band.hub).toBeUndefined()
+    // The point where lines end: the middle angle, 12 outside the outer edge.
+    expect(need(layout.ports, 'fam-1').x).toBeCloseTo(242, 6)
+    expect(need(layout.ports, 'fam-1').y).toBeCloseTo(0, 6)
+    expect([...layout.shapes.keys()]).toEqual(['fam-1', 'fam-2'])
+    expect([...layout.ports.keys()]).toEqual(['fam-1', 'fam-2'])
+    // The two bands do not overlap.
+    expect(band.end).toBeLessThan(bandOf(layout, 'fam-2').start)
+    expect(bandOf(layout, 'fam-2').end).toBeLessThan(band.start + 2 * Math.PI)
+    expectClearFrames(layout)
+  })
+
+  it('[GR-36] gives a frame with one node a band around that node', () => {
+    const view = made({
+      entities: ['a', 'b', 'c', 'd'],
+      groups: { 'fam-1': 'family' },
+      ties: [['a', 'b'], ['a', 'c'], ['a', 'd']],
+      members: [['b', 'fam-1']],
+    })
+    const { layout } = lay(view, node(entity('a')), 'all', 'family')
+    expectAt(layout, 'entity:b', 155.88, -90)
+    const band = bandOf(layout, 'fam-1')
+    expect(band.inner).toBe(130)
+    expect(band.outer).toBe(230)
+    expect(band.start).toBeCloseTo(-QUARTER + 5 / 230, 6)
+    expect(band.end).toBeCloseTo(Math.PI / 6 - 5 / 230, 6)
+    expect(need(layout.ports, 'fam-1').x).toBeCloseTo(209.58, 2)
+    expect(need(layout.ports, 'fam-1').y).toBeCloseTo(-121, 2)
+    expectClearFrames(layout)
+  })
+
+  it('[GR-36] gives a frame that takes a whole ring a band of 360 degrees', () => {
+    const view = made({
+      entities: ['a', 'b1', 'b2'],
+      groups: { 'fam-1': 'family' },
+      ties: [['a', 'b1'], ['a', 'b2']],
+      members: [['b1', 'fam-1'], ['b2', 'fam-1']],
+    })
+    const { layout } = lay(view, node(entity('a')), 'all', 'family')
+    const band = bandOf(layout, 'fam-1')
+    // The whole ring has no side, so it is not made narrower.
+    expect(band.start).toBe(-QUARTER)
+    expect(band.end - band.start).toBe(2 * Math.PI)
+    expect(band.inner).toBe(130)
+    expect(band.outer).toBe(230)
+    expect(need(layout.ports, 'fam-1').x).toBeCloseTo(0, 6)
+    expect(need(layout.ports, 'fam-1').y).toBeCloseTo(242, 6)
+    expectClearFrames(layout)
+  })
+
+  it('[GR-36] gives a frame with a sector wider than 180 degrees one band', () => {
+    const view = made({
+      entities: ['a', 'b1', 'b2', 'b3', 'c'],
+      groups: { 'fam-1': 'family' },
+      ties: [['a', 'b1'], ['a', 'b2'], ['a', 'b3'], ['a', 'c']],
+      members: [['b1', 'fam-1'], ['b2', 'fam-1'], ['b3', 'fam-1']],
+    })
+    const { layout } = lay(view, node(entity('a')), 'all', 'family')
+    const band = bandOf(layout, 'fam-1')
+    expect(band.start).toBeCloseTo(-QUARTER + 5 / 230, 6)
+    expect(band.end).toBeCloseTo(Math.PI - 5 / 230, 6)
+    expect(band.end - band.start).toBeGreaterThan(Math.PI)
+    expectClearFrames(layout)
+  })
+
+  it('[GR-37] puts the band of a nested frame inside the band of its parent, three deep', () => {
+    const { layout } = lay(deep(true), node(entity('z')), 'all', 'family')
+    const t = bandOf(layout, 't')
+    const a = bandOf(layout, 'a')
+    const ab = bandOf(layout, 'a-b')
+    const c = bandOf(layout, 'c')
+    // `t` holds two levels of frames, `a` holds one, `c` holds none.
+    expect([t.inner, t.outer]).toEqual([106, 254])
+    expect([a.inner, a.outer]).toEqual([118, 242])
+    expect([c.inner, c.outer]).toEqual([130, 230])
+    expect(t.end - t.start).toBe(2 * Math.PI)
+    expect(a.start).toBeCloseTo(-QUARTER + 10 / 242, 6)
+    expect(a.end).toBeCloseTo((5 * Math.PI) / 6 - 10 / 242, 6)
+    expect(c.start).toBeCloseTo(Math.PI / 6 + 15 / 230, 6)
+    expect(c.end).toBeCloseTo((5 * Math.PI) / 6 - 15 / 230, 6)
+    expect(ab.start).toBeCloseTo((5 * Math.PI) / 6 + 10 / 230, 6)
+    expect(ab.end).toBeCloseTo(3 * QUARTER - 10 / 230, 6)
+    expect(bandInside(c, a)).toBe(true)
+    expect(bandInside(a, t)).toBe(true)
+    expect(bandInside(ab, t)).toBe(true)
+    // The two frames inside `t` do not overlap.
+    expect(a.end).toBeLessThan(ab.start)
+    expect(ab.end).toBeLessThan(a.start + 2 * Math.PI)
+    expectClearFrames(layout)
+  })
+
+  it('[GR-37] keeps 2 direct members out of the band of a nested frame with 6 nodes', () => {
+    const { layout } = lay(twoPlusSix, node(entity('z')), 'all', 'family')
+    expect(need(layout.rings, 1)).toBe(180)
+    const p = bandOf(layout, 'p')
+    const q = bandOf(layout, 'q')
+    // `q` has 6 of the 8 places: three quarters of the circle, after the 2 direct members.
+    expect(q.start).toBeCloseTo(0 + 10 / 230, 6)
+    expect(q.end).toBeCloseTo(3 * QUARTER - 10 / 230, 6)
+    expect(bandInside(q, p)).toBe(true)
+    for (const id of ['d1', 'd2']) {
+      expect(reaches(q, pos(layout, `entity:${id}`)), id).toBe(false)
+      expect(covers(p, pos(layout, `entity:${id}`)), id).toBe(true)
+    }
+    for (const id of ['n1', 'n2', 'n3', 'n4', 'n5', 'n6']) {
+      expect(covers(q, pos(layout, `entity:${id}`)), id).toBe(true)
+    }
+    expectClearFrames(layout)
+  })
+
+  it('[GR-38] keeps an empty frame as a small box inside the band of its parent', () => {
+    const { layout } = lay(deep(false), node(entity('z')), 'all', 'family')
+    expect(shapeOf(layout, 'c')).toEqual({ shape: 'empty', centre: pos(layout, 'group:c'), width: 80, height: 50 })
+    expect(need(layout.ports, 'c')).toEqual(pos(layout, 'group:c'))
+    // The band of `a` goes from ring 1 (`x1`) to ring 3 (the empty frame).
+    const a = bandOf(layout, 'a')
+    expect([a.inner, a.outer]).toEqual([130, 590])
+    expect(a.start).toBeCloseTo(-QUARTER + 10 / 590, 6)
+    expect(a.end).toBeCloseTo(QUARTER - 10 / 590, 6)
+    const t = bandOf(layout, 't')
+    expect([t.inner, t.outer]).toEqual([118, 602])
+    for (const dx of [-40, 40]) {
+      for (const dy of [-25, 25]) {
+        expect(covers(a, { x: 540 + dx, y: dy }), `corner ${dx}, ${dy}`).toBe(true)
+      }
+    }
+    expectClearFrames(layout)
+  })
+
+  it('[GR-40] starts the band at a circle around the anchor entity that the frame holds', () => {
+    const view = made({
+      entities: ['a', 'b', 'c'],
+      groups: { 'fam-1': 'family' },
+      ties: [['a', 'b'], ['a', 'c']],
+      members: [['a', 'fam-1'], ['b', 'fam-1']],
+    })
+    const { layout } = lay(view, node(entity('a')), 'all', 'family')
+    expectAt(layout, 'entity:b', 180, 0)
+    expectAt(layout, 'entity:c', -180, 0)
+    const band = bandOf(layout, 'fam-1')
+    expect(band.hub).toBe(50)
+    expect(band.inner).toBe(50)
+    expect(band.outer).toBe(230)
+    expect(band.start).toBeCloseTo(-QUARTER + 5 / 230, 6)
+    expect(band.end).toBeCloseTo(QUARTER - 5 / 230, 6)
+    expect(covers(band, { x: 0, y: 0 })).toBe(true)
+    expectClearFrames(layout)
+  })
+
+  it('[GR-40] gives a frame that holds only the anchor entity a circle around it', () => {
+    const { layout } = lay(twoFamilyView(1), node(entity('a')), 'all', 'family')
+    expect(shapeOf(layout, 'fam-2')).toEqual({ shape: 'circle', centre: { x: 0, y: 0 }, radius: 50 })
+    expect(need(layout.ports, 'fam-2')).toEqual({ x: 0, y: -62 })
+    expect(shapeOf(layout, 'fam-1').shape).toBe('empty')
+  })
+
+  it('[GR-40] puts the circle of a nested frame inside the circle of its parent', () => {
+    const view = made({
+      entities: ['a'],
+      groups: { p: 'family', c: 'family' },
+      members: [['c', 'p'], ['a', 'c']],
+    })
+    const { layout } = lay(view, node(entity('a')), 'all', 'family')
+    expect(frames(layout)).toEqual({ c: ['entity:a'], p: ['group:c'] })
+    expect(shapeOf(layout, 'c')).toEqual({ shape: 'circle', centre: { x: 0, y: 0 }, radius: 50 })
+    expect(shapeOf(layout, 'p')).toEqual({ shape: 'circle', centre: { x: 0, y: 0 }, radius: 62 })
+  })
+
+  it('[GR-41] keeps the two entities of a pair out of every frame', () => {
+    const view = made({
+      entities: ['a', 'b'],
+      groups: { 'fam-1': 'family', 'fam-2': 'family' },
+      ties: [['a', 'b']],
+      members: [['a', 'fam-1'], ['b', 'fam-2']],
+    })
+    const { layout } = lay(view, pair(entity('a'), entity('b')), 'all', 'family')
+    expect(frames(layout)).toEqual({ 'fam-1': [], 'fam-2': [] })
+    expect(pos(layout, 'entity:a')).toEqual({ x: -45, y: 0 })
+    expect(pos(layout, 'entity:b')).toEqual({ x: 45, y: 0 })
+    // Each family is a small empty frame on ring 1. No shape is around an end of the pair.
+    expect(shapeOf(layout, 'fam-1').shape).toBe('empty')
+    expect(shapeOf(layout, 'fam-2').shape).toBe('empty')
+    expect(need(layout.rings, 1)).toBe(225)
+    expectClearFrames(layout)
+  })
+
+  it('[LY-29] makes every place on a ring at least MIN_NODE_GAP wide', () => {
+    // `b` is alone in the frame `fam-1` on ring 1. Ring 2 has 20 nodes with no frame.
+    const outer = Array.from({ length: 20 }, (_, i) => `u${String(i).padStart(2, '0')}`)
+    const view = made({
+      entities: ['a', 'b', 'c', ...outer],
+      groups: { 'fam-1': 'family' },
+      ties: [['a', 'b'], ['a', 'c'], ...outer.map((id) => ['c', id] as [string, string])],
+      members: [['b', 'fam-1']],
+    })
+    const { layout } = lay(view, node(entity('a')), 'all', 'family')
+    // The sector of `fam-1` is 1/21 of the circle. At radius 180 it would be 54 wide.
+    const ring1 = MIN_NODE_GAP / 2 / Math.sin(Math.PI / 21)
+    expect(need(layout.rings, 1)).toBeCloseTo(ring1, 6)
+    expect(ring1).toBeGreaterThan(301)
+    expect(need(layout.rings, 2)).toBeCloseTo(ring1 + RING_GAP, 6)
+    const band = bandOf(layout, 'fam-1')
+    // The straight line between the two sides of the band, at the ring of `b`.
+    const width = 2 * ring1 * Math.sin((band.end - band.start) / 2)
+    expect(width).toBeGreaterThan(MIN_NODE_GAP - 2 * 5)
+    expectClearFrames(layout)
+  })
+
+  it('[LY-29] keeps every band clear of the nodes of other frames, with 40 nodes in 3 frames', () => {
+    const { layout } = lay(fortyInThreeFrames(), node(entity('a')), 'all', 'family')
+    expect(layout.positions.size).toBe(41)
+    expect([...layout.shapes.keys()]).toEqual(['f1', 'f2', 'f3'])
+    expectClearFrames(layout)
+    const bands = ['f1', 'f2', 'f3'].map((id) => bandOf(layout, id))
+    bands.forEach((band, i) => {
+      const next = bands[(i + 1) % 3]
+      if (!next) throw new Error('no next band')
+      expect(band.end).toBeLessThan(i === 2 ? next.start + 2 * Math.PI : next.start)
+    })
+    expect(closest([...layout.positions.values()])).toBeGreaterThan(MIN_NODE_GAP - 0.001)
+  })
+})
+
+/** 40 nodes in 3 families: 4 each on ring 1, and 10, 9 and 9 on ring 2. */
+function fortyInThreeFrames(): Visible {
+  const entities = ['a']
+  const ties: [string, string][] = []
+  const members: [string, string][] = []
+  const onRing2 = [10, 9, 9]
+  onRing2.forEach((count, f) => {
+    const family = `f${f + 1}`
+    for (let i = 0; i < 4; i += 1) {
+      const id = `${family}-r1-${i}`
+      entities.push(id)
+      ties.push(['a', id])
+      members.push([id, family])
+    }
+    for (let i = 0; i < count; i += 1) {
+      const id = `${family}-r2-${i}`
+      entities.push(id)
+      ties.push([`${family}-r1-0`, id])
+      members.push([id, family])
+    }
+  })
+  return made({ entities, groups: { f1: 'family', f2: 'family', f3: 'family' }, ties, members })
+}
+
+describe('computeLayout: the shape of a frame at the centre', () => {
+  it('[GR-39] gives an anchor frame a circle, and a nested frame a piece of its slot ring', () => {
+    const { layout } = lay(at('all'), node(group('guild')), 2, 'company')
+    const guild = shapeOf(layout, 'guild')
+    if (guild.shape !== 'circle') throw new Error('the anchor frame is not a circle')
+    expect(guild.centre).toEqual({ x: 0, y: 0 })
+    expect(guild.radius).toBeCloseTo(125.64, 2)
+    expect(need(layout.ports, 'guild').y).toBeCloseTo(-137.64, 2)
+    // `geng` and `yi` are the slots 2 and 3 of 4: the lower left half of the slot ring.
+    const shop = bandOf(layout, 'shop')
+    expect(shop.centre).toEqual({ x: 0, y: 0 })
+    expect(shop.inner).toBeCloseTo(13.64, 2)
+    expect(shop.outer).toBeCloseTo(113.64, 2)
+    expect(shop.start).toBeCloseTo(Math.PI / 4 + 10 / shop.outer, 6)
+    expect(shop.end).toBeCloseTo((5 * Math.PI) / 4 - 10 / shop.outer, 6)
+    expect(shop.outer).toBeLessThan(guild.radius)
+    expect(need(layout.ports, 'shop').x).toBeCloseTo(-88.84, 2)
+    expect(need(layout.ports, 'shop').y).toBeCloseTo(88.84, 2)
+    expectClearFrames(layout)
+  })
+
+  it('[GR-37] keeps 2 direct members out of a nested frame with 6 nodes, inside an anchor frame', () => {
+    const { layout } = lay(twoPlusSix, node(group('p')), 2, 'family')
+    const p = shapeOf(layout, 'p')
+    if (p.shape !== 'circle') throw new Error('the anchor frame is not a circle')
+    expect(p.radius).toBeCloseTo(117.59 + 62, 2)
+    const q = bandOf(layout, 'q')
+    expect(q.inner).toBeCloseTo(67.59, 2)
+    expect(q.outer).toBeCloseTo(167.59, 2)
+    expect(q.start).toBeCloseTo(-Math.PI / 8 + 10 / q.outer, 6)
+    expect(q.end).toBeCloseTo((11 * Math.PI) / 8 - 10 / q.outer, 6)
+    expectAt(layout, 'entity:d1', 0, -117.59)
+    expectAt(layout, 'entity:d2', 83.15, -83.15)
+    for (const id of ['d1', 'd2']) expect(reaches(q, pos(layout, `entity:${id}`)), id).toBe(false)
+    for (const id of ['n1', 'n2', 'n3', 'n4', 'n5', 'n6']) {
+      expect(covers(q, pos(layout, `entity:${id}`)), id).toBe(true)
+    }
+    expectClearFrames(layout)
+  })
+
+  it('[GR-37] gives a frame nested three deep in an anchor frame a smaller piece each time', () => {
+    const { layout } = lay(deep(true), node(group('t')), 'all', 'family')
+    // 3 slots on a circle of radius 51.96: `x1` (in `a`), `x3` (in `c`, in `a`), `x2` (in `a-b`).
+    const t = shapeOf(layout, 't')
+    if (t.shape !== 'circle') throw new Error('the anchor frame is not a circle')
+    expect(t.radius).toBeCloseTo(51.96 + 74, 2)
+    const a = bandOf(layout, 'a')
+    const c = bandOf(layout, 'c')
+    const ab = bandOf(layout, 'a-b')
+    expect(a.inner).toBe(0)
+    expect(a.outer).toBeCloseTo(51.96 + 62, 2)
+    expect(c.inner).toBeCloseTo(1.96, 2)
+    expect(c.outer).toBeCloseTo(101.96, 2)
+    expect(a.start).toBeCloseTo(-QUARTER - Math.PI / 3 + 10 / a.outer, 6)
+    // `a` has the slots 0 and 1, so it ends half way between slot 1 (at π/6) and slot 2.
+    expect(a.end).toBeCloseTo(QUARTER - 10 / a.outer, 6)
+    expect(c.start).toBeCloseTo(-Math.PI / 6 + 15 / c.outer, 6)
+    expect(c.end).toBeCloseTo(QUARTER - 15 / c.outer, 6)
+    expect(c.start).toBeGreaterThan(a.start)
+    expect(c.end).toBeLessThan(a.end)
+    expect(c.outer).toBeLessThan(a.outer)
+    expect(a.end).toBeLessThan(ab.start)
+    expect(a.outer).toBeLessThan(t.radius)
+    expectClearFrames(layout)
+  })
+
+  it('[GR-38] keeps an empty child frame of the anchor group as a small box at its slot', () => {
+    const { layout } = lay(at('all'), node(group('guild')), 1, 'company')
+    expect(shapeOf(layout, 'shop')).toEqual({ shape: 'empty', centre: pos(layout, 'group:shop'), width: 80, height: 50 })
+    const guild = shapeOf(layout, 'guild')
+    if (guild.shape !== 'circle') throw new Error('the anchor frame is not a circle')
+    expect(guild.radius).toBeCloseTo(101.96, 2)
+  })
+
+  it('[GR-39] gives the two groups of a pair two circles that do not touch', () => {
+    const { layout } = lay(at('all'), shopGuild, 1, 'temple')
+    expect(shapeOf(layout, 'guild')).toEqual({ shape: 'circle', centre: { x: -180, y: 0 }, radius: 95 })
+    expect(shapeOf(layout, 'shop')).toEqual({ shape: 'circle', centre: { x: 180, y: 0 }, radius: 95 })
+    expect(need(layout.ports, 'guild')).toEqual({ x: -180, y: -107 })
+    expectClearFrames(layout)
+  })
+
+  it('[GR-39] gives an anchor frame with one node a circle, and one with no node a box', () => {
+    const one = lay(at('all'), node(group('temple')), 2, 'family').layout
+    expect(shapeOf(one, 'temple')).toEqual({ shape: 'circle', centre: { x: 0, y: 0 }, radius: 50 })
+    const none = lay(at(0), node(group('temple')), 1, 'family').layout
+    expect(shapeOf(none, 'temple')).toEqual({ shape: 'empty', centre: { x: 0, y: 0 }, width: 240, height: 140 })
+    expect(need(none.ports, 'temple')).toEqual({ x: 0, y: 0 })
+    const pairOfTwo = lay(at(0), pair(group('shop'), group('temple')), 1, 'family').layout
+    expect(shapeOf(pairOfTwo, 'temple')).toEqual({
+      shape: 'empty', centre: { x: 157.5, y: 0 }, width: 240, height: 140,
+    })
+  })
+
+  it('[GR-36] gives no shape and no port in the individual view', () => {
+    const { layout } = lay(at('all'), jia, 'all', 'none')
+    expect(layout.shapes.size).toBe(0)
+    expect(layout.ports.size).toBe(0)
+  })
+
+  it('[GR-36] gives every frame of the test universe a shape that is clear of other nodes', () => {
+    for (const groupBy of ['family', 'company', 'temple'] as const) {
+      for (const anchor of [jia, node(group('guild')), shopGuild]) {
+        const { layout } = lay(at('all'), anchor, 'all', groupBy)
+        expect([...layout.shapes.keys()], groupBy).toEqual([...layout.frames.keys()].sort())
+        expectClearFrames(layout)
+      }
+    }
   })
 })

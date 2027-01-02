@@ -1,0 +1,233 @@
+import type { Part } from './buildElements'
+
+/**
+ * The looks of the map (design 4.2). This file does not import Cytoscape: it gives plain
+ * values, and `GraphCanvas` hands them to Cytoscape.
+ *
+ * These colours are placeholders. Task 16 chooses the real ones.
+ */
+
+const RED = '#d64545'
+const GREEN = '#2e9e5b'
+const BLUE_FRIENDSHIP = '#2f7fd6'
+const BLUE_LOYALTY = '#1d4f91'
+const BLUE_MENTOR = '#5aa9e6'
+const BLUE_EMPLOYMENT = '#6c7fd8'
+const BLACK = '#111111'
+const DARK_GREY = '#555555'
+const ORANGE = '#e08a1e'
+const PURPLE = '#8e44ad'
+const BROWN = '#8d5a2b'
+const TEAL = '#14897c'
+const OLIVE = '#7d7a1f'
+const QUIET = '#b9a98c'
+const PINK = '#d6409f'
+
+/** The colour of a part whose claims have all ended, and of a line that has ended. */
+export const ENDED_GREY = '#b0b0b0'
+
+/** Colour key -> colour. */
+export const COLORS: Record<string, string> = {
+  'rel-romance': RED,
+  'rel-family': GREEN,
+  'rel-friendship': BLUE_FRIENDSHIP,
+  'rel-loyalty': BLUE_LOYALTY,
+  'rel-mentor': BLUE_MENTOR,
+  'rel-employment': BLUE_EMPLOYMENT,
+  'rel-rivalry': BLACK,
+  'rel-other': DARK_GREY,
+  'kind-address': ORANGE,
+  'kind-thought': PURPLE,
+  'kind-debt': BROWN,
+  'kind-belief': TEAL,
+  'kind-other': OLIVE,
+  'kind-membership': QUIET,
+  'kind-same-person': PINK,
+}
+
+export const FRAME_COLOR = '#8a6d3b'
+export const FRAME_FILL = '#f6efe0'
+export const SELECTED_COLOR = '#e67e22'
+const NODE_FILL = '#e8eef5'
+const NODE_BORDER = '#4a5a70'
+const GROUP_FILL = '#f5ecd9'
+const TEXT = '#222222'
+const PAPER = '#ffffff'
+/** A line that holds only memberships is thinner than every other line. */
+const MEMBERSHIP_WIDTH = 1
+
+const colorOf = (part: Part): string => (part.ended ? ENDED_GREY : (COLORS[part.colorKey] ?? DARK_GREY))
+
+export type LineLook = (
+  | { fill: 'solid'; color: string }
+  | { fill: 'linear-gradient'; colors: string; positions: string }
+) & {
+  /** The colour of an arrow at the source end. An arrow does not take the gradient. */
+  sourceColor: string
+  /** The colour of an arrow at the target end. */
+  targetColor: string
+}
+
+/** A stop position with at most 2 places. */
+const stop = (value: number): string => String(Number(value.toFixed(2)))
+
+/**
+ * The colours of a line. One part: a plain colour. More parts: hard colour stops, so the
+ * colours do not blend. Each colour is named twice, at the start and at the end of its part.
+ */
+export function lineLook(parts: Part[]): LineLook {
+  const colours = parts.map(colorOf)
+  const ends = {
+    sourceColor: colours[0] ?? DARK_GREY,
+    targetColor: colours.at(-1) ?? DARK_GREY,
+  }
+  if (colours.length <= 1) return { fill: 'solid', color: ends.sourceColor, ...ends }
+  const share = 100 / colours.length
+  return {
+    fill: 'linear-gradient',
+    colors: colours.flatMap((colour) => [colour, colour]).join(' '),
+    positions: colours.flatMap((_, i) => [stop(share * i), stop(share * (i + 1))]).join(' '),
+    ...ends,
+  }
+}
+
+/** What a style function gets from Cytoscape: an element that gives its data. */
+type Element = { data: (name: string) => unknown }
+type StyleValue = string | number | number[] | ((element: Element) => string | number)
+export type StyleRule = { selector: string; style: Record<string, StyleValue> }
+
+const partsOf = (element: Element): Part[] => (element.data('parts') as Part[] | undefined) ?? []
+const look = (element: Element): LineLook => lineLook(partsOf(element))
+
+/** The width of the name tag of a frame: about one square per character. */
+const tagWidth = (element: Element): number => {
+  const shape = element.data('shape') as { shape: string; width?: number } | undefined
+  if (shape?.shape === 'empty' && shape.width !== undefined) return shape.width
+  return String(element.data('label') ?? '').length * 13 + 14
+}
+const tagHeight = (element: Element): number => {
+  const shape = element.data('shape') as { shape: string; height?: number } | undefined
+  return shape?.shape === 'empty' && shape.height !== undefined ? shape.height : 22
+}
+
+/** The stylesheet of the map. */
+export const stylesheet: StyleRule[] = [
+  {
+    selector: 'node',
+    style: {
+      width: 'data(size)',
+      height: 'data(size)',
+      label: 'data(label)',
+      color: TEXT,
+      'font-size': 13,
+      'text-valign': 'bottom',
+      'text-margin-y': 3,
+      'text-background-color': PAPER,
+      'text-background-opacity': 0.8,
+      'text-background-padding': 1,
+      'background-color': NODE_FILL,
+      'border-width': 1.5,
+      'border-color': NODE_BORDER,
+    },
+  },
+  {
+    selector: 'node.group',
+    style: { shape: 'round-rectangle', 'background-color': GROUP_FILL, 'border-color': FRAME_COLOR },
+  },
+  // A frame is drawn on the frame layer. Its node is the name tag: lines end there.
+  {
+    selector: 'node.frame',
+    style: {
+      shape: 'round-rectangle',
+      width: tagWidth,
+      height: tagHeight,
+      'text-valign': 'center',
+      'text-margin-y': 0,
+      'text-background-opacity': 0,
+      'font-size': 12,
+      color: FRAME_COLOR,
+      'background-color': PAPER,
+      'border-width': 1,
+      'border-color': FRAME_COLOR,
+    },
+  },
+  // An empty frame: the node has the size of the box, and the frame layer draws the box.
+  {
+    selector: 'node.frame.bare, node.frame.empty',
+    style: { 'background-opacity': 0, 'border-width': 0 },
+  },
+  { selector: 'node.anchor', style: { 'border-width': 4 } },
+  { selector: 'node.frame.anchor', style: { 'border-width': 2.5, 'font-weight': 'bold' } },
+  { selector: 'node.frame.bare.anchor, node.frame.empty.anchor', style: { 'border-width': 0 } },
+  { selector: 'node.selected', style: { 'border-color': SELECTED_COLOR, 'border-width': 4 } },
+  {
+    selector: 'edge',
+    style: {
+      // Several lines between the same two nodes fan out. One line is straight.
+      'curve-style': 'bezier',
+      'control-point-step-size': 34,
+      width: (element) => {
+        const parts = partsOf(element)
+        const onlyMembership = parts.length === 1 && parts[0]?.kind === 'membership'
+        return onlyMembership ? MEMBERSHIP_WIDTH : Number(element.data('width') ?? 1.5)
+      },
+      label: 'data(label)',
+      color: TEXT,
+      'font-size': 11,
+      'text-rotation': 'autorotate',
+      // The label sits beside the line. On the line it would hide a coloured part.
+      'text-margin-y': -12,
+      'text-background-color': PAPER,
+      'text-background-opacity': 0.6,
+      'text-background-padding': 1,
+      'line-fill': (element) => look(element).fill,
+      'line-color': (element) => {
+        const found = look(element)
+        return found.fill === 'solid' ? found.color : found.sourceColor
+      },
+      'line-gradient-stop-colors': (element) => {
+        const found = look(element)
+        return found.fill === 'solid' ? `${found.color} ${found.color}` : found.colors
+      },
+      'line-gradient-stop-positions': (element) => {
+        const found = look(element)
+        return found.fill === 'solid' ? '0 100' : found.positions
+      },
+      // The arrow does not take the gradient, so each arrow gets the colour of its end.
+      'target-arrow-color': (element) => look(element).targetColor,
+      'source-arrow-color': (element) => look(element).sourceColor,
+      'target-arrow-shape': 'none',
+      'source-arrow-shape': 'none',
+      'arrow-scale': 1.1,
+    },
+  },
+  { selector: 'edge.arrow-to', style: { 'target-arrow-shape': 'triangle' } },
+  { selector: 'edge.arrow-from', style: { 'source-arrow-shape': 'triangle' } },
+  // "Two ways, different": a mark before the label. The line has no arrow.
+  {
+    selector: 'edge.two-way-differs',
+    style: { label: (element) => `⇄ ${String(element.data('label') ?? '')}` },
+  },
+  {
+    selector: 'edge.kind-same-person',
+    style: {
+      width: 5,
+      label: (element) => `＝${String(element.data('label') ?? '')}`,
+    },
+  },
+  { selector: 'edge.private', style: { 'line-style': 'dashed', 'line-dash-pattern': [6, 4] } },
+  {
+    selector: 'edge.ended',
+    style: {
+      'line-fill': 'solid',
+      'line-color': ENDED_GREY,
+      'target-arrow-color': ENDED_GREY,
+      'source-arrow-color': ENDED_GREY,
+      opacity: 0.5,
+    },
+  },
+  {
+    selector: 'edge.selected',
+    style: { 'underlay-color': SELECTED_COLOR, 'underlay-opacity': 0.35, 'underlay-padding': 4 },
+  },
+]

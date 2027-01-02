@@ -47,11 +47,12 @@ src/
     selectVisible.ts               snapshot + viewer -> visible records (pure)
     computeLevels.ts               visible + anchor -> level per node (pure)
     computed.ts                    interaction strength, importance (pure)
-    computeLayout.ts               levels + groups -> positions (pure)
+    computeLayout.ts               levels + groups -> positions and frame shapes (pure)
   graph/
     buildElements.ts               view + layout + settings -> Cytoscape elements (pure)
-    style.ts                       Cytoscape stylesheet
-    GraphCanvas.tsx                the only file that touches Cytoscape
+    framePath.ts                   frame shape -> SVG path, and the frame under a point (pure)
+    style.ts                       colours and the Cytoscape stylesheet, as plain values
+    GraphCanvas.tsx                the only file that touches Cytoscape. It also draws the frame layer.
   state/
     settings.ts                    settings type, defaults, URL read and write
     readerLimit.ts                 the reader's limit, kept on the reader's device
@@ -59,12 +60,14 @@ src/
   ui/
     App.tsx, TopBar.tsx, SpoilerNotice.tsx, Panel.tsx, NodePanel.tsx, LinePanel.tsx, GroupPanel.tsx
     ClaimRow.tsx, strings.ts, app.css
+    devView.ts                     settings from the address, for the development server only, until Task 15
   loadSnapshot.ts
   main.tsx
 ```
 
 Every file in `model/` and `view/` that holds a function, and `graph/buildElements.ts`,
-has a test file next to it, named `<name>.test.ts`.
+`graph/framePath.ts` and `graph/style.ts`, has a test file next to it, named
+`<name>.test.ts`.
 
 ## Rules
 
@@ -106,7 +109,13 @@ has a test file next to it, named `<name>.test.ts`.
    its title, in square brackets, for example `[SP-03]`. A new edge case is added to
    `docs/edge-cases.md` in the same commit as its test. Each test table in the plan gives the
    case ID of every row.
-10. **Pure code.** Code in `src/model`, `src/view` and `src/graph/buildElements.ts` is
-    pure. It does not import React or Cytoscape.
+10. **Pure code.** Code in `src/model`, `src/view`, `src/graph/buildElements.ts` and
+    `src/graph/framePath.ts` is pure. It does not import React or Cytoscape. Only
+    `src/graph/GraphCanvas.tsx` imports Cytoscape.
 11. **Edge cases doc.** `docs/edge-cases.md` lists every edge case. Keep it up to date: a
     change to a rule changes its cases in the same commit.
+12. **A frame is a piece of the ring, not a box.** In the framed view `computeLayout`
+    gives every frame a shape: a band on the rings, a circle for an anchor frame, or a
+    small box for an empty frame. `GraphCanvas` draws the shapes on its own layer under
+    the graph. A frame is never a compound node of Cytoscape, and no element has
+    `data.parent`.

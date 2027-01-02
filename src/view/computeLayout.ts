@@ -21,11 +21,71 @@ export type Layout = {
   rings: Map<number, number>
   /** Framed view only. Group id -> the centre of its frame. Only for an anchor group. */
   anchorCentres: Map<string, Point>
+  /**
+   * Framed view only. Group id -> the shape of its frame. One entry for every frame.
+   * The drawing needs nothing else. The keys are in plain string order.
+   */
+  shapes: Map<string, FrameShape>
+  /**
+   * Framed view only. Group id -> the point of its frame where a line ends. The name of
+   * the frame sits there too. One entry for every frame.
+   */
+  ports: Map<string, Point>
 }
+/**
+ * The shape of a frame. Angles are in radians: 0 points right, and the angle grows
+ * clockwise on the screen. `end` is larger than `start`.
+ */
+export type FrameShape =
+  /**
+   * A piece of a ring: from `start` to `end`, and from the radius `inner` to the radius
+   * `outer`, around `centre`. When `end - start` is 2π it is the whole ring. With
+   * `inner` 0 it is a piece of a disc.
+   */
+  | {
+      shape: 'band'
+      centre: Point
+      start: number
+      end: number
+      inner: number
+      outer: number
+      /**
+       * Set when the anchor entity is inside the frame. The frame then also covers a
+       * circle of this radius around `centre`, and `inner` has the same value.
+       */
+      hub?: number
+    }
+  /** An anchor frame that holds a node. Also a frame that holds the anchor entity and no ring node. */
+  | { shape: 'circle'; centre: Point; radius: number }
+  /** A frame that holds no node: a box of a fixed size. */
+  | { shape: 'empty'; centre: Point; width: number; height: number }
 export const RING_GAP = 180
 export const MIN_NODE_GAP = 90
 /** Space between the two circles of a pair anchor that has at least one group. */
 export const PAIR_GAP = 270
+/** Space between the nodes of a frame and its inner and outer edge. */
+export const FRAME_PAD = 50
+/** Extra space for every level of frames that is nested in a frame. */
+export const FRAME_PAD_STEP = 12
+/** Space between the side of a band and the side of its sector, measured on the outer edge. */
+export const FRAME_SIDE_GAP = 5
+/**
+ * How far outside the outer edge the name of a frame sits. The name is about 22 high, so
+ * it touches the edge and does not cover the names of the nodes inside the frame.
+ */
+export const FRAME_NAME_GAP = 12
+/** The size of an empty frame that is not an anchor group. */
+export const EMPTY_FRAME_SIZE = { width: 80, height: 50 }
+/** The size of an anchor frame that holds no node. */
+export const EMPTY_ANCHOR_FRAME_SIZE = { width: 240, height: 140 }
+
+/** After this many levels of nested frames the pad stops growing, so it stays under half of `RING_GAP`. */
+const MAX_PAD_STEPS = 3
+/** After this many levels the side gap stops growing, so a band is never narrower than 0. */
+const MAX_SIDE_STEPS = 6
+/** A span this close to 2π counts as the whole circle. */
+const WHOLE_CIRCLE_SLACK = 1e-9
+const ROOT = ''
 
 const GROUP_PREFIX = 'group:'
 const START_ANGLE = -Math.PI / 2
@@ -64,20 +124,28 @@ function circleRadius(count: number): number {
 }
 
 /**
- * The smallest radius at which no two neighbours on a ring are closer than `MIN_NODE_GAP`.
- * Two neighbours can be in different sectors. The last node and the first node are
- * neighbours too.
+ * The smallest radius at which a place of this angle is `MIN_NODE_GAP` wide.
+ * The width is measured along the straight line between the two ends of the place.
+ * A place of half the circle or more needs no radius. So does a ring with no node.
  */
-function radiusForGap(angles: number[]): number {
-  if (angles.length < 2) return 0
-  const sorted = [...angles].sort((a, b) => a - b)
-  // The gap from each node to the next one. The node after the last one is the first.
-  const gaps = sorted.map((angle, i) =>
-    i === 0 ? angle + FULL_CIRCLE - (sorted.at(-1) ?? angle) : angle - (sorted[i - 1] ?? angle),
-  )
-  const smallest = Math.min(...gaps)
-  // Two points on a circle of radius r, at an angle t apart, are 2 r sin(t / 2) apart.
-  return MIN_NODE_GAP / 2 / Math.sin(Math.min(smallest, Math.PI) / 2)
+function radiusForPlace(angle: number | undefined): number {
+  if (angle === undefined || angle >= Math.PI) return 0
+  return MIN_NODE_GAP / 2 / Math.sin(angle / 2)
+}
+
+/**
+ * The point of a frame where its lines end. The name of the frame sits there too.
+ * A band: the middle angle, `FRAME_NAME_GAP` outside its outer edge. A circle: the same
+ * distance above its top. An empty frame: its centre.
+ */
+export function portOf(shape: FrameShape): Point {
+  if (shape.shape === 'band') {
+    return pointAt(shape.centre, shape.outer + FRAME_NAME_GAP, (shape.start + shape.end) / 2)
+  }
+  if (shape.shape === 'circle') {
+    return { x: shape.centre.x, y: shape.centre.y - shape.radius - FRAME_NAME_GAP }
+  }
+  return shape.centre
 }
 
 /**
@@ -106,6 +174,8 @@ export function computeLayout(
     frames: new Map(),
     rings: new Map(),
     anchorCentres: new Map(),
+    shapes: new Map(),
+    ports: new Map(),
   }
   if (levels.size === 0) return layout
 
@@ -135,9 +205,9 @@ export function computeLayout(
   }
   const isFrame = (key: string) => isGroup(key) && candidates.has(idOf(key))
 
-  // An anchor group is never inside a frame. The two ends of a pair with at least one
-  // group are never inside a frame either: they sit side by side.
-  const neverHeld = ends.length === 2 && anchorGroupKeys.size > 0 ? new Set(ends) : anchorGroupKeys
+  // An anchor group is never inside a frame. The two ends of a pair are never inside a
+  // frame either: they sit side by side.
+  const neverHeld = ends.length === 2 ? new Set(ends) : anchorGroupKeys
 
   /** Node key -> the id of the frame that the node is directly inside. */
   const holders = new Map<string, string>()
@@ -252,63 +322,197 @@ export function computeLayout(
 
   // ---- Rules 5 to 8. Ring nodes, sectors, rings and radii. ----
 
-  const highest = Math.max(...levels.values())
-  /** Level -> top frame -> the ring nodes, sorted by frame path, then by node key. */
-  const byRing = new Map<number, Map<string, string[]>>()
+  /**
+   * One part of the circle: a frame, or `ROOT` for the whole circle.
+   * `direct` holds the ring nodes directly inside it, by level.
+   */
+  type Part = { direct: Map<number, string[]>; children: Set<string> }
+  const parts = new Map<string, Part>()
+  const partOf = (id: string): Part => {
+    const found = parts.get(id)
+    if (found) return found
+    const part: Part = { direct: new Map(), children: new Set() }
+    parts.set(id, part)
+    return part
+  }
+  /** Frame id -> its lowest and highest level, and how many frames are around it. Only for a frame that holds a ring node. */
+  const bands = new Map<string, { low: number; high: number; depth: number }>()
   for (const key of placed) {
     if (atCentre.has(key)) continue
     const level = levels.get(key) ?? 0
-    const top = paths.get(key)?.[0] ?? ''
-    const ring = byRing.get(level) ?? new Map<string, string[]>()
-    ring.set(top, [...(ring.get(top) ?? []), key])
-    byRing.set(level, ring)
+    const path = paths.get(key) ?? []
+    path.forEach((frameId, i) => {
+      partOf(i === 0 ? ROOT : (path[i - 1] ?? ROOT)).children.add(frameId)
+      const band = bands.get(frameId) ?? { low: level, high: level, depth: i }
+      band.low = Math.min(band.low, level)
+      band.high = Math.max(band.high, level)
+      bands.set(frameId, band)
+    })
+    const direct = partOf(path.at(-1) ?? ROOT).direct
+    direct.set(level, [...(direct.get(level) ?? []), key])
   }
 
-  // The weight of a top frame: the largest number of its ring nodes on any one ring.
-  const weights = new Map<string, number>()
-  for (const ring of byRing.values()) {
-    for (const [top, ringNodes] of ring) {
-      weights.set(top, Math.max(weights.get(top) ?? 0, ringNodes.length))
+  // The weight of the direct nodes of a part: the largest number of them on any one ring.
+  const directWeight = (id: string): number =>
+    Math.max(0, ...[...(parts.get(id)?.direct.values() ?? [])].map((list) => list.length))
+  // The weight of a part: its direct nodes, plus every frame nested in it.
+  const weightOf = (id: string): number =>
+    [...(parts.get(id)?.children ?? [])].reduce((sum, child) => sum + weightOf(child), directWeight(id))
+
+  /** Frame id -> where its sector starts, and the angle it spans. */
+  const sectors = new Map<string, { start: number; span: number }>()
+  /** Level -> node key -> angle. */
+  const angles = new Map<number, Map<string, number>>()
+  /** Level -> the angle of the narrowest place on that ring. */
+  const narrowest = new Map<number, number>()
+  /**
+   * Shares the angle range of a part. A frame: its direct nodes first, then the frames
+   * nested in it, by frame id. The whole circle: the frames first, by frame id, then the
+   * nodes that have no frame.
+   */
+  const share = (id: string, start: number, span: number): void => {
+    const part = parts.get(id)
+    const weight = weightOf(id)
+    if (!part || weight === 0) return
+    const unit = span / weight
+    const children = [...part.children].sort(compareText)
+    const childSpan = children.reduce((sum, child) => sum + unit * weightOf(child), 0)
+    let next = id === ROOT ? start : start + unit * directWeight(id)
+    for (const child of children) {
+      const own = unit * weightOf(child)
+      sectors.set(child, { start: next, span: own })
+      share(child, next, own)
+      next += own
+    }
+    const directStart = id === ROOT ? start + childSpan : start
+    const directSpan = unit * directWeight(id)
+    for (const [level, list] of part.direct) {
+      const ring = angles.get(level) ?? new Map<string, number>()
+      // `placed` is sorted, so each list is in node key order.
+      list.forEach((key, i) => ring.set(key, directStart + (directSpan * (i + 0.5)) / list.length))
+      angles.set(level, ring)
+      narrowest.set(level, Math.min(narrowest.get(level) ?? Infinity, directSpan / list.length))
     }
   }
-  // Sorted by frame id, with "" (no frame) last.
-  const tops = [...weights.keys()].sort(
-    (a, b) => Number(a === '') - Number(b === '') || compareText(a, b),
-  )
-  const total = tops.reduce((sum, top) => sum + (weights.get(top) ?? 0), 0)
-  /** Top frame -> where its sector starts, and the angle it spans. */
-  const sectors = new Map<string, { start: number; span: number }>()
-  let used = 0
-  for (const top of tops) {
-    const weight = weights.get(top) ?? 0
-    sectors.set(top, {
-      start: START_ANGLE + (FULL_CIRCLE * used) / total,
-      span: (FULL_CIRCLE * weight) / total,
-    })
-    used += weight
-  }
+  share(ROOT, START_ANGLE, FULL_CIRCLE)
 
+  const highest = Math.max(...levels.values())
   let before = centreRadius
   for (let level = 1; level <= highest; level += 1) {
-    const angles = new Map<string, number>()
-    for (const [top, ringNodes] of byRing.get(level) ?? []) {
-      const sector = sectors.get(top)
-      if (!sector) continue
-      ringNodes.forEach((key, i) => {
-        angles.set(key, sector.start + (sector.span * (i + 0.5)) / ringNodes.length)
-      })
-    }
+    // Every place on the ring is at least `MIN_NODE_GAP` wide. A place that is wider
+    // than half the circle needs no larger ring.
     // The centre radius is 0 or more, so this is never less than `level * RING_GAP`.
-    const ringRadius = Math.max(
-      before + RING_GAP,
-      radiusForGap([...angles.values()]),
-    )
+    const ringRadius = Math.max(before + RING_GAP, radiusForPlace(narrowest.get(level)))
     layout.rings.set(level, ringRadius)
-    for (const [key, angle] of angles) {
+    for (const [key, angle] of angles.get(level) ?? []) {
       layout.positions.set(key, pointAt({ x: 0, y: 0 }, ringRadius, angle))
     }
     before = ringRadius
   }
+
+  // ---- Rule 10. The shape of every frame, and the point where its lines end. ----
+
+  const origin = { x: 0, y: 0 }
+  /** Frame id -> the number of levels of frames that hold a node and are nested in it. */
+  const heights = new Map<string, number>()
+  for (const key of placed) {
+    const path = paths.get(key) ?? []
+    path.forEach((frameId, i) => {
+      heights.set(frameId, Math.max(heights.get(frameId) ?? 0, path.length - 1 - i))
+    })
+  }
+  const padOf = (frameId: string) =>
+    FRAME_PAD + FRAME_PAD_STEP * Math.min(heights.get(frameId) ?? 0, MAX_PAD_STEPS)
+  /** A band from `start` over `span`. A band that is not the whole circle is made narrower. */
+  const bandShape = (
+    centre: Point, start: number, span: number, inner: number, outer: number, depth: number,
+  ): FrameShape & { shape: 'band' } => {
+    const whole = span >= FULL_CIRCLE - WHOLE_CIRCLE_SLACK
+    const inset = whole ? 0 : (FRAME_SIDE_GAP * Math.min(depth + 1, MAX_SIDE_STEPS)) / outer
+    return {
+      shape: 'band',
+      centre,
+      start: start + inset,
+      end: start + span - inset,
+      inner: Math.max(0, inner),
+      outer,
+    }
+  }
+
+  // The frames that hold a single anchor entity, from the outermost to the innermost.
+  const aroundAnchor = new Set(ends.length === 1 ? (paths.get(ends[0] ?? '') ?? []) : [])
+
+  // A frame on the rings.
+  for (const [frameId, band] of bands) {
+    const sector = sectors.get(frameId)
+    if (!sector) continue
+    const pad = padOf(frameId)
+    const shape = bandShape(
+      origin,
+      sector.start,
+      sector.span,
+      (layout.rings.get(band.low) ?? 0) - pad,
+      (layout.rings.get(band.high) ?? 0) + pad,
+      band.depth,
+    )
+    // The anchor entity is inside this frame: the band starts at a circle around it.
+    layout.shapes.set(frameId, aroundAnchor.has(frameId) ? { ...shape, inner: pad, hub: pad } : shape)
+  }
+  // A frame that holds the anchor entity and no ring node: a circle around the anchor.
+  for (const frameId of aroundAnchor) {
+    if (!bands.has(frameId)) {
+      layout.shapes.set(frameId, { shape: 'circle', centre: origin, radius: padOf(frameId) })
+    }
+  }
+
+  // An anchor frame, and the frames nested in it.
+  for (const { end, centre } of centred) {
+    if (!anchorGroupKeys.has(end.key)) continue
+    const anchorId = idOf(end.key)
+    const count = end.slots.length
+    if (count === 0) {
+      layout.shapes.set(anchorId, { shape: 'empty', centre, ...EMPTY_ANCHOR_FRAME_SIZE })
+      continue
+    }
+    layout.shapes.set(anchorId, { shape: 'circle', centre, radius: end.radius + padOf(anchorId) })
+    /** Nested frame id -> its first and last slot, and how many frames are around it. */
+    const nested = new Map<string, { from: number; to: number; depth: number }>()
+    end.slots.forEach((key, slot) => {
+      const path = paths.get(key) ?? []
+      path.forEach((frameId, i) => {
+        if (i === 0) return
+        const found = nested.get(frameId) ?? { from: slot, to: slot, depth: i }
+        found.to = slot
+        nested.set(frameId, found)
+      })
+    })
+    const step = FULL_CIRCLE / count
+    for (const [frameId, { from, to, depth }] of nested) {
+      const pad = padOf(frameId)
+      layout.shapes.set(
+        frameId,
+        bandShape(
+          centre,
+          START_ANGLE + step * (from - 0.5),
+          step * (to - from + 1),
+          end.radius - pad,
+          end.radius + pad,
+          depth,
+        ),
+      )
+    }
+  }
+
+  // An empty frame that is not an anchor group: a small box at its place.
+  for (const key of placed) {
+    const point = layout.positions.get(key)
+    if (isFrame(key) && point) {
+      layout.shapes.set(idOf(key), { shape: 'empty', centre: point, ...EMPTY_FRAME_SIZE })
+    }
+  }
+
+  layout.shapes = new Map([...layout.shapes].sort(([a], [b]) => compareText(a, b)))
+  for (const [frameId, shape] of layout.shapes) layout.ports.set(frameId, portOf(shape))
 
   layout.positions = new Map([...layout.positions].sort(([a], [b]) => compareText(a, b)))
   return layout
