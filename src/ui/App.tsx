@@ -7,33 +7,57 @@ import { importance, interactionStrength } from '../view/computed'
 import { computeLayout } from '../view/computeLayout'
 import { computeLevels } from '../view/computeLevels'
 import { selectVisible, type Visible } from '../view/selectVisible'
+import { limitKey, loadLimit, saveLimit } from '../state/readerLimit'
 import { resolveAnchor } from '../state/settings'
 import { useSettings } from '../state/useSettings'
-import type { DevView } from './devView'
+import { SpoilerNotice } from './SpoilerNotice'
 import { strings } from './strings'
+import { TopBar } from './TopBar'
 
-type Loaded = { snapshot?: Snapshot; error?: string }
-/** The settings from the address, and the hand-made map when the address asks for one. */
-type Dev = { view: DevView; demo?: Visible }
+type Loaded = { universeId?: string; snapshot?: Snapshot; error?: string }
+/** The tools of the development server, and the hand-made map when the address asks for one. */
+type Dev = { demo?: Visible }
+
+type Props = {
+  /** Where the reader's limit is kept. The default is the storage of the browser. */
+  storage?: Storage
+}
+
+/** The storage of the browser. Some browsers refuse it: the limit then lasts as long as the page. */
+function deviceStorage(): Storage | undefined {
+  try {
+    return window.localStorage
+  } catch {
+    return undefined
+  }
+}
 
 /**
- * The map of one universe. The settings come from the address of the page
- * (`useSettings`). The reader's limit is `'all'` until Task 16 adds its control.
+ * The whole page for one universe.
+ *
+ * The settings of the map come from the address of the page (`useSettings`). The
+ * reader's limit comes from the reader's device (`readerLimit.ts`), never from the
+ * address. Until the reader has chosen a limit, the page shows only the spoiler notice.
+ *
+ * Everything on the page is made from the `Visible` value. So no part of the page can
+ * show a record that is after the reader's limit.
  */
-export default function App() {
+export default function App({ storage = deviceStorage() }: Props) {
   const [settings, update] = useSettings()
   const { universeId } = settings
   const [loaded, setLoaded] = useState<Loaded>({})
-  // The development settings are loaded only by the development server. The built app
+  /** The limits chosen while this page is open. Key: the key of the storage. */
+  const [chosen, setChosen] = useState<Record<string, number | 'all'>>({})
+  // The development tools are loaded only by the development server. The built app
   // does not hold `devView.ts`.
-  const [devState, setDevState] = useState<Dev | undefined>(import.meta.env.DEV ? undefined : { view: {} })
+  const [devState, setDevState] = useState<Dev | undefined>(import.meta.env.DEV ? undefined : {})
 
   useEffect(() => {
     if (import.meta.env.DEV) {
       let current = true
       void import('./devView').then((tools) => {
-        const view = tools.readDevView(window.location.search)
-        if (current) setDevState({ view, ...(view.demo === 'forty' ? { demo: tools.fortyNodes() } : {}) })
+        const demo = tools.readDevView(window.location.search).demo
+        if (current) setDevState(demo === 'forty' ? { demo: tools.fortyNodes() } : {})
       })
       return () => {
         current = false
@@ -45,23 +69,37 @@ export default function App() {
   useEffect(() => {
     let current = true
     loadSnapshot(universeId).then(
-      (snapshot) => current && setLoaded({ snapshot }),
-      (error: unknown) => current && setLoaded({ error: error instanceof Error ? error.message : String(error) }),
+      (snapshot) => current && setLoaded({ universeId, snapshot }),
+      (error: unknown) => current && setLoaded({ universeId, error: error instanceof Error ? error.message : String(error) }),
     )
     return () => {
       current = false
     }
   }, [universeId])
 
-  const { snapshot, error } = loaded
+  // What was loaded for another universe is not used.
+  const { snapshot, error } = loaded.universeId === universeId ? loaded : ({} as Loaded)
+  const demo = devState?.demo
+  const version = snapshot?.versions.find((each) => each.isDefault) ?? snapshot?.versions[0]
+  const key = snapshot && version ? limitKey(snapshot.id, version.id) : ''
+  const limit = useMemo(() => {
+    if (!snapshot || !version) return null
+    const inPage = chosen[key]
+    if (inPage !== undefined) return inPage
+    // The hand-made map of the development server has no steps, so it needs no limit.
+    if (demo) return 'all'
+    return storage ? loadLimit(storage, snapshot, version.id) : null
+  }, [snapshot, version, chosen, key, demo, storage])
+
+  const visible = useMemo(() => {
+    if (!snapshot || !version || limit === null) return undefined
+    return demo ?? selectVisible(snapshot, { versionId: version.id, limit })
+  }, [snapshot, version, limit, demo])
+
   const view = useMemo(() => {
-    if (!snapshot || !devState) return undefined
-    const { view: dev, demo } = devState
-    const version = snapshot.versions.find((each) => each.isDefault) ?? snapshot.versions[0]
-    if (!version) return undefined
-    const visible = demo ?? selectVisible(snapshot, { versionId: version.id, limit: dev.limit ?? 'all' })
+    if (!snapshot || !visible) return undefined
     const { anchor, replaced } = resolveAnchor(visible, settings.anchor, demo ? 'a' : snapshot.defaultAnchor)
-    if (anchor === null) return { replaced, elements: undefined }
+    if (anchor === null) return { anchor, replaced, elements: undefined }
     const levels = computeLevels(visible, anchor, settings.depth)
     const elements = buildElements({
       visible,
@@ -74,22 +112,49 @@ export default function App() {
       importance: importance(visible),
       ...(settings.selected === null ? {} : { selected: settings.selected }),
     })
-    return { replaced, elements }
-  }, [snapshot, devState, settings])
+    return { anchor, replaced, elements }
+  }, [snapshot, visible, demo, settings])
 
   if (error !== undefined) return <p className="app-message" role="alert">{error}</p>
-  if (!snapshot || !view) return <p className="app-message">{strings.loading}</p>
-  // The only case where nothing is drawn: the reader may see no entity at all.
-  if (!view.elements) return <p className="app-message" role="status">{strings.nothingToShow}</p>
+  if (!snapshot || !version || !devState) return <p className="app-message">{strings.loading}</p>
+
+  const chooseLimit = (next: number | 'all') => {
+    if (storage) saveLimit(storage, snapshot, version.id, next)
+    setChosen((before) => ({ ...before, [key]: next }))
+  }
+
+  // No limit yet: only the notice. No name, no control and no panel is on the page.
+  if (limit === null || !visible || !view) {
+    return <SpoilerNotice universeName={snapshot.name} steps={version.steps} onChoose={chooseLimit} />
+  }
+
   return (
-    <>
-      {view.replaced && <p className="app-notice" role="status">{strings.anchorReplaced}</p>}
-      <GraphCanvas
-        elements={view.elements}
-        onSelect={(target) =>
-          update({ selected: target === null ? null : target.type === 'node' ? target.key : target.id })
-        }
+    <div className="app">
+      <TopBar
+        universeName={snapshot.name}
+        visible={visible}
+        settings={settings}
+        update={update}
+        steps={version.steps}
+        limit={limit}
+        onLimit={chooseLimit}
       />
-    </>
+      <div className="app-body">
+        <main className="app-map">
+          {view.replaced && view.elements && <p className="app-notice" role="status">{strings.anchorReplaced}</p>}
+          {view.elements ? (
+            <GraphCanvas
+              elements={view.elements}
+              onSelect={(target) =>
+                update({ selected: target === null ? null : target.type === 'node' ? target.key : target.id })
+              }
+            />
+          ) : (
+            // The only case where nothing is drawn: the reader may see no entity at all.
+            <p className="app-message" role="status">{strings.nothingToShow}</p>
+          )}
+        </main>
+      </div>
+    </div>
   )
 }

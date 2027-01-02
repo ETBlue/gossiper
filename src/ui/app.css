@@ -1,0 +1,931 @@
+/*
+ * The look of the whole app.
+ *
+ * Direction: a book with a bookmark and notes in the margin.
+ *   - The page is cool paper with ink text. The map is the page. Nothing is a card.
+ *   - The reader's limit is the one strong element: a yellow bookmark that hangs from
+ *     the top of the page. The same yellow marks what is selected.
+ *   - Names are set in a Ming typeface, like the names in a book. Everything else is a
+ *     plain sans typeface. All fonts are system fonts with Traditional Han glyphs.
+ *
+ * The colours of the map are in `src/graph/style.ts`. The values marked "same as
+ * style.ts" must stay equal to the constants there.
+ */
+
+:root {
+  --paper: #f3f5f7; /* same as style.ts PAPER */
+  --surface: #ffffff;
+  --ink: #1b2333; /* same as style.ts TEXT */
+  --ink-soft: #4d586b; /* 7.1:1 on white, 6.5:1 on paper */
+  --rule: #d3d9e2;
+  --rule-strong: #8a94a6; /* the edge of a control: 3:1 on white */
+  --accent: #2c4a9e; /* 8:1 on white */
+  --accent-soft: #e8edf8;
+  --mark: #f2b632; /* the bookmark. Ink on it: 9:1 */
+  --mark-soft: #fff4d1;
+  --danger: #a3262f;
+
+  --font-ui: 'PingFang TC', 'Noto Sans TC', 'Microsoft JhengHei', 'Heiti TC', system-ui, sans-serif;
+  --font-name: 'Songti TC', 'Noto Serif TC', 'Source Han Serif TC', 'PMingLiU', serif;
+  --font-ja: 'Hiragino Sans', 'Yu Gothic', 'Noto Sans JP', 'Meiryo', var(--font-ui);
+
+  --size-small: 13px;
+  --size-body: 15px;
+  --size-lead: 18px;
+  --size-name: 24px;
+
+  --panel-width: 360px;
+
+  font: var(--size-body) / 1.6 var(--font-ui);
+  color: var(--ink);
+  background: var(--paper);
+  color-scheme: light;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+[lang='ja'] {
+  font-family: var(--font-ja);
+}
+
+button,
+input,
+select {
+  font: inherit;
+  color: inherit;
+}
+
+button {
+  cursor: pointer;
+}
+
+/* One focus mark for every control. */
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* ---- The page ---- */
+
+.app {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}
+
+.app-body {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+
+.app-map {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+}
+
+.app-message {
+  display: flex;
+  height: 100%;
+  align-items: center;
+  justify-content: center;
+  margin: 0;
+  padding: 24px;
+  text-align: center;
+}
+
+/* A short notice above the map. */
+.app-notice {
+  position: absolute;
+  z-index: 2;
+  top: 12px;
+  left: 16px;
+  max-width: calc(100% - 32px);
+  margin: 0;
+  padding: 6px 12px;
+  background: var(--mark-soft);
+  border-left: 4px solid var(--mark);
+  font-size: var(--size-small);
+}
+
+/* The map fills its area. The frame layer lies under the Cytoscape canvas. */
+.graph {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+}
+
+.graph-frames,
+.graph-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.graph-frames {
+  pointer-events: none;
+}
+
+/* ---- The top bar ---- */
+
+.bar {
+  position: relative;
+  z-index: 3;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 20px;
+  min-height: 56px;
+  /* Room on the right for the bookmark. */
+  padding: 8px 196px 8px 20px;
+  background: var(--surface);
+  border-bottom: 1px solid var(--rule);
+}
+
+.bar-title {
+  margin: 0;
+  font: 600 20px / 1.3 var(--font-name);
+  white-space: nowrap;
+}
+
+.bar-title-ja {
+  margin-left: 8px;
+  font-size: var(--size-small);
+  font-weight: 400;
+  color: var(--ink-soft);
+}
+
+.bar-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 18px;
+}
+
+.bar-label {
+  margin-right: 6px;
+  font-size: var(--size-small);
+  color: var(--ink-soft);
+  white-space: nowrap;
+}
+
+.bar-hint {
+  margin-left: 8px;
+  font-size: var(--size-small);
+  color: var(--ink-soft);
+  white-space: nowrap;
+}
+
+.bar-button,
+.bar-select,
+.search-box {
+  height: 32px;
+  padding: 0 10px;
+  background: var(--surface);
+  border: 1px solid var(--rule-strong);
+  border-radius: 4px;
+}
+
+.bar-button[aria-expanded='true'] {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+}
+
+.bar-button:hover,
+.bar-select:hover {
+  border-color: var(--ink);
+}
+
+/* Choices in a row: depth and line mode. */
+.segments {
+  display: flex;
+  align-items: center;
+}
+
+.segment {
+  position: relative;
+  margin-left: -1px;
+  cursor: pointer;
+}
+
+.segment input {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.segment span {
+  display: block;
+  min-width: 34px;
+  height: 32px;
+  padding: 0 10px;
+  border: 1px solid var(--rule-strong);
+  background: var(--surface);
+  line-height: 30px;
+  text-align: center;
+}
+
+.segment:first-of-type span {
+  border-radius: 4px 0 0 4px;
+}
+
+.segment:last-of-type span {
+  border-radius: 0 4px 4px 0;
+}
+
+.segment input:checked + span {
+  position: relative;
+  background: var(--ink);
+  border-color: var(--ink);
+  color: var(--surface);
+}
+
+.segment input:focus-visible + span {
+  position: relative;
+  z-index: 1;
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.group-by {
+  display: flex;
+  align-items: center;
+}
+
+/* The search and its results. */
+.search {
+  position: relative;
+}
+
+.search-box {
+  width: 200px;
+}
+
+.search-sheet,
+.popover-sheet {
+  position: absolute;
+  z-index: 5;
+  top: calc(100% + 6px);
+  background: var(--surface);
+  border: 1px solid var(--rule-strong);
+  border-radius: 4px;
+  box-shadow: 0 6px 20px rgb(27 35 51 / 0.16);
+}
+
+.search-sheet {
+  left: 0;
+  width: 300px;
+  max-height: 60vh;
+  overflow: auto;
+}
+
+.search-list {
+  margin: 0;
+  padding: 4px 0;
+  list-style: none;
+}
+
+.search-result {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 6px 12px;
+  cursor: pointer;
+}
+
+.search-result:hover,
+.search-result[aria-selected='true'] {
+  background: var(--mark-soft);
+  box-shadow: inset 4px 0 0 var(--mark);
+}
+
+.search-name {
+  font-family: var(--font-name);
+  font-weight: 600;
+}
+
+.search-matched,
+.search-type {
+  font-size: var(--size-small);
+  color: var(--ink-soft);
+}
+
+.search-type {
+  margin-left: auto;
+}
+
+.search-nothing {
+  margin: 0;
+  padding: 10px 12px;
+  font-size: var(--size-small);
+  color: var(--ink-soft);
+}
+
+/* A sheet under a button: the filters and the legend. */
+.popover {
+  position: relative;
+}
+
+.popover-sheet {
+  right: 0;
+  width: 300px;
+  max-height: calc(100vh - 80px);
+  overflow: auto;
+  padding: 12px 16px;
+}
+
+.popover-sheet h3,
+.checks legend {
+  margin: 0 0 6px;
+  padding: 0;
+  font-size: var(--size-small);
+  font-weight: 600;
+  color: var(--ink-soft);
+}
+
+.popover-note {
+  margin: 0;
+  font-size: var(--size-small);
+  color: var(--ink-soft);
+}
+
+.checks {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 2px 12px;
+  margin: 0 0 12px;
+  padding: 0;
+  border: 0;
+}
+
+.checks legend {
+  grid-column: 1 / -1;
+}
+
+.check {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+}
+
+.check input {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  accent-color: var(--ink);
+}
+
+.text-button {
+  margin-top: 8px;
+  padding: 0;
+  background: none;
+  border: 0;
+  color: var(--accent);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.legend-list {
+  margin: 0 0 12px;
+  padding: 0;
+  list-style: none;
+}
+
+.legend-list li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 1px 0;
+}
+
+.legend-types {
+  flex-basis: 100%;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  margin: 0 0 4px 12px;
+  padding-left: 10px;
+  border-left: 1px solid var(--rule);
+}
+
+/* A short piece of a line, in the colour of the line. */
+.swatch {
+  flex: none;
+  width: 26px;
+  height: 5px;
+  border-radius: 1px;
+}
+
+.swatch-dashed {
+  height: 0;
+  border-top: 3px dashed var(--ink);
+}
+
+.swatch-arrow {
+  position: relative;
+  height: 2px;
+  background: var(--ink);
+}
+
+.swatch-arrow::after {
+  position: absolute;
+  top: -4px;
+  right: -1px;
+  border: 5px solid transparent;
+  border-left: 8px solid var(--ink);
+  border-right: 0;
+  content: '';
+}
+
+/* The bookmark: the reader's limit. It hangs from the top of the page, past the bar. */
+.bookmark {
+  position: absolute;
+  top: 0;
+  right: 20px;
+  width: 160px;
+  padding: 6px 12px 18px;
+  background: var(--mark);
+  clip-path: polygon(0 0, 100% 0, 100% 100%, 50% calc(100% - 12px), 0 100%);
+}
+
+.bookmark-label {
+  display: block;
+  font-size: var(--size-small);
+  line-height: 1.3;
+}
+
+.bookmark-select {
+  width: 100%;
+  height: 28px;
+  padding: 0 4px;
+  background: rgb(255 255 255 / 0.55);
+  border: 1px solid var(--ink);
+  border-radius: 3px;
+  font-weight: 600;
+}
+
+.bookmark-select:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 1px;
+}
+
+/* ---- The spoiler notice ---- */
+
+.spoiler {
+  display: flex;
+  min-height: 100%;
+  align-items: flex-start;
+  justify-content: center;
+  padding: 9vh 24px 48px;
+}
+
+.spoiler-sheet {
+  width: 100%;
+  max-width: 520px;
+}
+
+.spoiler-universe {
+  margin: 0 0 4px;
+  color: var(--ink-soft);
+}
+
+.spoiler-title {
+  margin: 0 0 12px;
+  font: 600 32px / 1.35 var(--font-name);
+}
+
+.spoiler-body {
+  margin: 0 0 28px;
+  max-width: 30em;
+}
+
+.spoiler-choose {
+  margin: 0 0 6px;
+  font-size: var(--size-small);
+  font-weight: 600;
+  color: var(--ink-soft);
+}
+
+.spoiler-steps {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border-top: 1px solid var(--rule-strong);
+}
+
+/* A row of the contents page. The bookmark shows on the row under the pointer. */
+.spoiler-step {
+  position: relative;
+  display: block;
+  width: 100%;
+  padding: 12px 16px 12px 28px;
+  background: none;
+  border: 0;
+  border-bottom: 1px solid var(--rule);
+  font-size: var(--size-lead);
+  text-align: left;
+}
+
+.spoiler-step::before {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: 12px;
+  background: var(--mark);
+  clip-path: polygon(0 0, 100% 0, 100% 100%, 50% calc(100% - 6px), 0 100%);
+  content: '';
+  opacity: 0;
+}
+
+.spoiler-step:hover,
+.spoiler-step:focus-visible {
+  background: var(--mark-soft);
+}
+
+.spoiler-step:hover::before,
+.spoiler-step:focus-visible::before {
+  opacity: 1;
+}
+
+.spoiler-all {
+  margin-top: 28px;
+  border-top: 1px solid var(--rule-strong);
+}
+
+.spoiler-warning {
+  margin: 6px 0 0;
+  font-size: var(--size-small);
+  color: var(--danger);
+}
+
+/* ---- The panel: a note in the margin ---- */
+
+.panel {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  width: var(--panel-width);
+  background: var(--surface);
+  border-left: 1px solid var(--rule);
+}
+
+.panel-head {
+  padding: 16px 20px 14px;
+  border-bottom: 1px solid var(--rule);
+}
+
+.panel-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.panel-kind {
+  margin: 0;
+  font-size: var(--size-small);
+  color: var(--ink-soft);
+}
+
+.panel-name {
+  margin: 0 0 10px;
+  font: 600 var(--size-name) / 1.35 var(--font-name);
+}
+
+.panel-name .sep {
+  margin: 0 6px;
+  color: var(--ink-soft);
+  font-weight: 400;
+}
+
+.panel-ja {
+  display: block;
+  font: 400 var(--size-small) / 1.5 var(--font-ja);
+  color: var(--ink-soft);
+}
+
+.panel-scroll {
+  flex: 1;
+  overflow: auto;
+  padding: 0 20px 24px;
+}
+
+.primary-button {
+  height: 32px;
+  padding: 0 14px;
+  background: var(--ink);
+  border: 1px solid var(--ink);
+  border-radius: 4px;
+  color: var(--surface);
+}
+
+.primary-button:hover {
+  background: var(--accent);
+  border-color: var(--accent);
+}
+
+.icon-button {
+  flex: none;
+  width: 32px;
+  height: 32px;
+  margin: -4px -8px 0 0;
+  padding: 0;
+  background: none;
+  border: 0;
+  border-radius: 4px;
+  font-size: 22px;
+  line-height: 1;
+  color: var(--ink-soft);
+}
+
+.icon-button:hover {
+  background: var(--accent-soft);
+  color: var(--ink);
+}
+
+.block {
+  padding: 14px 0 2px;
+  border-top: 1px solid var(--rule);
+}
+
+.panel-scroll > .block:first-child {
+  border-top: 0;
+}
+
+.block-title {
+  margin: 0 0 8px;
+  font-size: var(--size-small);
+  font-weight: 600;
+  color: var(--ink-soft);
+}
+
+.plain-list {
+  margin: 0 0 10px;
+  padding: 0;
+  list-style: none;
+}
+
+.chip-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0 0 10px;
+  padding: 0;
+  list-style: none;
+}
+
+/* A name that opens another panel. */
+.link-button {
+  padding: 2px 10px;
+  background: var(--accent-soft);
+  border: 1px solid transparent;
+  border-radius: 4px;
+  font-family: var(--font-name);
+  font-weight: 600;
+  text-align: left;
+}
+
+.link-button:hover {
+  border-color: var(--accent);
+}
+
+.link-button .link-type {
+  margin-left: 6px;
+  font: 400 var(--size-small) var(--font-ui);
+  color: var(--ink-soft);
+}
+
+.name-row {
+  margin-bottom: 4px;
+}
+
+.name-row .name-ja {
+  margin-left: 8px;
+  font-size: var(--size-small);
+  color: var(--ink-soft);
+}
+
+/* Ended items, folded. */
+.ended {
+  margin: 0 0 10px;
+}
+
+.ended > summary {
+  width: fit-content;
+  padding: 2px 4px;
+  margin-left: -4px;
+  border-radius: 4px;
+  font-size: var(--size-small);
+  color: var(--ink-soft);
+  cursor: pointer;
+}
+
+.ended > summary:hover {
+  color: var(--ink);
+}
+
+.ended-body {
+  margin-top: 6px;
+  padding-left: 12px;
+  border-left: 2px solid var(--rule);
+}
+
+/* One claim. */
+.claim {
+  margin: 0 0 12px;
+}
+
+.claim-label {
+  margin: 0;
+}
+
+.claim-label .claim-ja {
+  margin-left: 8px;
+  font-size: var(--size-small);
+  color: var(--ink-soft);
+}
+
+.claim-direction {
+  margin-right: 6px;
+  font-size: var(--size-small);
+  color: var(--ink-soft);
+}
+
+.claim-note {
+  margin: 2px 0 0;
+  font-size: var(--size-small);
+  color: var(--ink-soft);
+}
+
+.claim-marks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 6px;
+  margin: 4px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.chip {
+  padding: 0 7px;
+  border: 1px solid var(--rule-strong);
+  border-radius: 10px;
+  font-size: var(--size-small);
+  line-height: 20px;
+  color: var(--ink-soft);
+  white-space: nowrap;
+}
+
+/* The same sign as on the map: a dashed line is "known only by named characters". */
+.chip-private {
+  border-style: dashed;
+  border-color: var(--ink);
+  color: var(--ink);
+}
+
+.chip-ended {
+  background: #e6e9ee;
+  border-color: #e6e9ee;
+}
+
+.chip-estimated {
+  border-style: dotted;
+}
+
+.sources {
+  margin: 4px 0 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--size-small);
+  color: var(--ink-soft);
+}
+
+.sources a {
+  color: var(--accent);
+}
+
+.related {
+  margin: 6px 0 0;
+  padding: 6px 0 0 12px;
+  border-left: 2px solid var(--rule);
+}
+
+.related-title {
+  margin: 0 0 2px;
+  font-size: var(--size-small);
+  font-weight: 600;
+  color: var(--ink-soft);
+}
+
+.event {
+  margin: 0 0 6px;
+}
+
+.event-title {
+  margin-right: 8px;
+}
+
+/* The claims with one other node, in the node panel and the group panel. */
+.other {
+  margin: 0 0 12px;
+}
+
+.other .claim {
+  margin: 4px 0 0 12px;
+}
+
+.kind-tag {
+  margin-right: 6px;
+  font-size: var(--size-small);
+  color: var(--ink-soft);
+}
+
+/* One claim kind in the line panel. */
+.kind-block {
+  margin: 0 -20px;
+  padding: 14px 20px 2px;
+  border-top: 1px solid var(--rule);
+}
+
+.kind-block.highlighted {
+  background: var(--mark-soft);
+  box-shadow: inset 4px 0 0 var(--mark);
+}
+
+.kind-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 8px;
+  font-size: var(--size-body);
+  font-weight: 600;
+}
+
+.part-title {
+  margin: 0 0 4px;
+  font-size: var(--size-small);
+  font-weight: 400;
+  color: var(--ink-soft);
+}
+
+.part {
+  margin-bottom: 4px;
+}
+
+.pair-names {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin: 0 0 10px;
+}
+
+.pair-names .link-button {
+  font-size: var(--size-lead);
+}
+
+.panel-empty {
+  margin: 14px 0;
+  color: var(--ink-soft);
+}
+
+/* ---- Narrow windows ---- */
+
+@media (max-width: 1000px) {
+  :root {
+    --panel-width: 320px;
+  }
+
+  .search-box {
+    width: 160px;
+  }
+
+  .bar-title-ja {
+    display: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * {
+    transition: none !important;
+    scroll-behavior: auto !important;
+  }
+}

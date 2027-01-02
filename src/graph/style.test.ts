@@ -73,8 +73,20 @@ describe('stylesheet', () => {
     expect(styleOf('node.frame', 'height', box)).toBe(140)
     // The anchor rule comes later. It must not give the box a border again.
     expect(styleOf('node.frame.anchor', 'border-width', box)).toBe(0)
-    // No rule decides this by the classes `bare` or `empty`.
-    expect(stylesheet.filter((rule) => /\.(bare|empty)/.test(rule.selector))).toEqual([])
+    // No rule decides the fill or the border by the classes `bare` or `empty`. The one
+    // rule for `empty` sets only the text.
+    const byClass = stylesheet.filter((rule) => /\.(bare|empty)/.test(rule.selector))
+    expect(byClass.flatMap((rule) => Object.keys(rule.style)).sort()).toEqual([
+      'label', 'line-height', 'text-max-width', 'text-wrap',
+    ])
+  })
+
+  it('[LY-22] writes the text of an empty anchor group under its name, wrapped, in both views', () => {
+    // One rule for a frame and for a plain group node: both carry the class `empty`.
+    expect(styleOf('node.empty', 'label', { label: '測試神殿' })).toBe('測試神殿\n這個群組目前沒有你可以看到的成員。')
+    expect(styleOf('node.empty', 'text-wrap')).toBe('wrap')
+    // The text is narrower than the empty anchor frame, which is 240 wide.
+    expect(styleOf('node.empty', 'text-max-width')).toBe(220)
   })
 
   it('[GR-50] gives the tag of a frame that holds a node a white fill and a border', () => {

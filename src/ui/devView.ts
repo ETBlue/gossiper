@@ -1,28 +1,22 @@
 import type { NodeRef } from '../model/draft'
 import type { Visible, VisibleClaim, VisibleNode } from '../view/selectVisible'
-import type { Viewer } from '../view/viewer'
 
 /**
  * Tools for the development server only. The built app does not hold this file.
  *
- * The real settings are in `src/state/settings.ts`. Two keys of the address exist only
- * here. `demo=forty` shows a hand-made map in place of the snapshot. `l` sets the
- * reader's limit until Task 16 adds the real control: a real link never holds the limit.
+ * The real settings are in `src/state/settings.ts`, and the reader's limit is in
+ * `src/state/readerLimit.ts`. One key of the address exists only here: `demo=forty`
+ * shows a hand-made map of 40 nodes in place of the snapshot. It is kept to take
+ * screenshots of a crowded map, which the test universe cannot show.
  */
 export type DevView = {
-  limit?: Viewer['limit']
   /** `forty`: a hand-made map of 40 nodes in 3 frames, in place of the snapshot. */
   demo?: string
 }
 
 export function readDevView(search: string): DevView {
-  const params = new URLSearchParams(search)
-  const view: DevView = {}
-  const limit = params.get('l')
-  if (limit !== null && /^\d+$/.test(limit)) view.limit = Number(limit)
-  const demo = params.get('demo')
-  if (demo) view.demo = demo
-  return view
+  const demo = new URLSearchParams(search).get('demo')
+  return demo ? { demo } : {}
 }
 
 /**
