@@ -5,11 +5,12 @@ import { loadSnapshot } from '../loadSnapshot'
 import type { Snapshot } from '../model/snapshot'
 import { importance, interactionStrength } from '../view/computed'
 import { computeLayout } from '../view/computeLayout'
-import { computeLevels } from '../view/computeLevels'
+import { computeLevels, type Anchor } from '../view/computeLevels'
 import { selectVisible, type Visible } from '../view/selectVisible'
 import { limitKey, loadLimit, saveLimit } from '../state/readerLimit'
-import { resolveAnchor } from '../state/settings'
+import { parseSelected, resolveAnchor, type Selection } from '../state/settings'
 import { useSettings } from '../state/useSettings'
+import { Panel } from './Panel'
 import { SpoilerNotice } from './SpoilerNotice'
 import { strings } from './strings'
 import { TopBar } from './TopBar'
@@ -21,6 +22,14 @@ type Dev = { demo?: Visible }
 type Props = {
   /** Where the reader's limit is kept. The default is the storage of the browser. */
   storage?: Storage
+}
+
+/** The anchor that a selection names: the node, or the pair. */
+function anchorOf(selection: Selection | undefined): Anchor | undefined {
+  if (!selection) return undefined
+  return selection.type === 'node'
+    ? { type: 'node', ref: selection.ref }
+    : { type: 'pair', a: selection.a, b: selection.b }
 }
 
 /** The storage of the browser. Some browsers refuse it: the limit then lasts as long as the page. */
@@ -148,12 +157,18 @@ export default function App({ storage = deviceStorage() }: Props) {
               onSelect={(target) =>
                 update({ selected: target === null ? null : target.type === 'node' ? target.key : target.id })
               }
+              onAnchor={(target) => {
+                // The id of a line is a pair key, with "#" and a kind in multiple mode.
+                const anchor = anchorOf(parseSelected(target.type === 'node' ? target.key : target.id))
+                if (anchor) update({ anchor })
+              }}
             />
           ) : (
             // The only case where nothing is drawn: the reader may see no entity at all.
             <p className="app-message" role="status">{strings.nothingToShow}</p>
           )}
         </main>
+        <Panel visible={visible} selected={settings.selected} sources={snapshot.sources} update={update} />
       </div>
     </div>
   )

@@ -12,6 +12,8 @@ type Props = {
   elements: GraphElement[]
   /** A click on a node or on a frame gives the node key. A click on the background gives `null`. */
   onSelect: (target: SelectTarget) => void
+  /** A double tap on a node, a line or a frame: make it the anchor. */
+  onAnchor?: (target: Exclude<SelectTarget, null>) => void
 }
 
 const MOVE_MS = 400
@@ -24,7 +26,7 @@ const MOVE_MS = 400
  * a ring, so it is not a compound node. The node of a frame is its name tag, at the
  * point where the lines to the frame end.
  */
-export function GraphCanvas({ elements, onSelect }: Props) {
+export function GraphCanvas({ elements, onSelect, onAnchor }: Props) {
   const holder = useRef<HTMLDivElement>(null)
   const layer = useRef<SVGGElement>(null)
   const graph = useRef<cytoscape.Core | null>(null)
@@ -33,10 +35,12 @@ export function GraphCanvas({ elements, onSelect }: Props) {
   /** The box that the view was last fitted to. */
   const fitted = useRef<Box | undefined>(undefined)
   // The newest values, for the handlers that are set only once.
-  const latest = useRef({ elements, onSelect })
+  const latest = useRef({ elements, onSelect, onAnchor })
   useEffect(() => {
-    latest.current = { elements, onSelect }
+    latest.current = { elements, onSelect, onAnchor }
   })
+  /** True when the reader has moved or zoomed the view since the last fit. */
+  const moved = useRef(false)
 
   const frames = useMemo(() => framesOf(elements), [elements])
 
@@ -63,22 +67,50 @@ export function GraphCanvas({ elements, onSelect }: Props) {
     cy.on('viewport', follow)
     follow()
 
-    cy.on('tap', (event) => {
-      const { onSelect: select, elements: current } = latest.current
+    /** What a tap is on: a node, a line, a frame, or nothing. */
+    const targetOf = (event: cytoscape.EventObject): SelectTarget => {
       if (event.target === cy) {
         // The frame layer is under the graph, so Cytoscape sees a click on a frame as a
         // click on the background. Find the innermost frame under the click.
-        const shapes = framesOf(current).map((frame): [string, FrameShape] => [frame.key, frame.shape])
+        const shapes = framesOf(latest.current.elements).map((frame): [string, FrameShape] => [frame.key, frame.shape])
         const key = frameAt(shapes, event.position)
-        select(key === undefined ? null : { type: 'node', key })
-        return
+        return key === undefined ? null : { type: 'node', key }
       }
       const target = event.target as cytoscape.SingularElementReturnValue
       const id = target.id()
-      select(target.isNode() ? { type: 'node', key: id } : { type: 'edge', id })
+      return target.isNode() ? { type: 'node', key: id } : { type: 'edge', id }
+    }
+    cy.on('tap', (event) => latest.current.onSelect(targetOf(event)))
+    cy.on('dbltap', (event) => {
+      const target = targetOf(event)
+      if (target !== null) latest.current.onAnchor?.(target)
+    })
+    cy.on('dragpan scrollzoom pinchzoom', () => {
+      moved.current = true
     })
 
+    // The area of the map changes size when a panel opens or the window changes.
+    // Cytoscape does not see that by itself.
+    let size = { width: cy.width(), height: cy.height() }
+    const observer =
+      typeof ResizeObserver === 'undefined'
+        ? undefined
+        : new ResizeObserver(() => {
+            cy.resize()
+            const next = { width: cy.width(), height: cy.height() }
+            if (next.width === size.width && next.height === size.height) return
+            const by = { x: (next.width - size.width) / 2, y: (next.height - size.height) / 2 }
+            size = next
+            if (!fitted.current) return
+            // The reader has not moved the view: show the whole map in the new area.
+            // Else keep the zoom of the reader, and keep the centre in the centre.
+            if (moved.current) cy.panBy(by)
+            else cy.stop().viewport(fitOf(fitted.current, next.width, next.height))
+          })
+    observer?.observe(holder.current)
+
     return () => {
+      observer?.disconnect()
       cy.destroy()
       graph.current = null
     }
@@ -130,6 +162,7 @@ export function GraphCanvas({ elements, onSelect }: Props) {
         if (first) cy.viewport(fit)
         else cy.stop().animate(fit, { duration: MOVE_MS })
         fitted.current = box
+        moved.current = false
       }
       placed.current = true
     }

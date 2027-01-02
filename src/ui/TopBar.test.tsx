@@ -70,7 +70,7 @@ describe('TopBar', () => {
     expect(options[0]).toHaveTextContent(strings.groupByNone)
   })
 
-  it('the group-by list does not name the kind of a group the reader has not met', () => {
+  it('[SP-21] the group-by list does not name the kind of a group the reader has not met', () => {
     const visible = at('all')
     show({ visible: { ...visible, nodes: visible.nodes.filter((node) => node.id !== 'temple') } })
     const options = within(screen.getByLabelText(strings.groupBy)).getAllByRole('option') as HTMLOptionElement[]

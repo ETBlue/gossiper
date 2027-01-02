@@ -11,8 +11,11 @@ import { fakeStorage, snapshot } from './testUniverse'
 
 // Cytoscape needs a real canvas. The test page has none, so the map is replaced by a list.
 vi.mock('../graph/GraphCanvas', () => ({
-  GraphCanvas: ({ elements }: { elements: GraphElement[] }) => (
-    <ul aria-label="map">
+  GraphCanvas: ({ elements, onAnchor }: { elements: GraphElement[]; onAnchor: (target: unknown) => void }) => (
+    <ul aria-label="map" onDoubleClick={(event) => {
+      const id = (event.target as HTMLElement).textContent ?? ''
+      onAnchor(id.includes('|') ? { type: 'edge', id } : { type: 'node', key: id })
+    }}>
       {elements.map((element) => (
         <li key={element.data.id} data-classes={element.classes}>{element.data.id}</li>
       ))}
@@ -243,5 +246,74 @@ describe('the anchor of the address', () => {
     // The reader can still change the limit.
     fireEvent.change(screen.getByLabelText(strings.readUpTo), { target: { value: 's1' } })
     expect(await nodesOnMap('entity:')).toEqual(['a'])
+  })
+})
+
+describe('the panel', () => {
+  test('[PN-11] choosing a search result that is not on the map opens its panel and does not change the map', async () => {
+    serve()
+    render(<App storage={fakeStorage({ [KEY]: 'p1v2' })} />)
+    const map = await screen.findByRole('list', { name: 'map' })
+    const before = map.innerHTML
+    expect(before).not.toContain('entity:geng')
+
+    fireEvent.change(screen.getByRole('combobox', { name: strings.search }), { target: { value: '測試庚' } })
+    fireEvent.click(screen.getByRole('option', { name: /測試庚/ }))
+    const panel = screen.getByRole('complementary')
+    expect(within(panel).getByRole('heading', { level: 2 })).toHaveTextContent('測試庚')
+    expect(window.location.search).toBe('?u=test-universe&s=entity%3Ageng')
+    // The map is the same, and nothing on it is highlighted.
+    expect(screen.getByRole('list', { name: 'map' }).innerHTML).toBe(before)
+    expect(before).not.toContain('selected')
+
+    // Only "make this the anchor" puts it on the map.
+    fireEvent.click(within(panel).getByRole('button', { name: strings.makeAnchor }))
+    expect(await nodesOnMap('entity:')).toEqual(['bing', 'geng', 'yi'])
+    expect(await nodesOnMap('group:')).toEqual(['guild', 'shop'])
+  })
+
+  test('[LY-23] a member button in a group panel opens the panel of the member, and the map stays the same', async () => {
+    window.history.replaceState(null, '', '/?u=test-universe&s=group:shop')
+    serve()
+    render(<App storage={fakeStorage({ [KEY]: 'p1v2' })} />)
+    const map = await screen.findByRole('list', { name: 'map' })
+    const before = map.innerHTML
+    fireEvent.click(within(screen.getByRole('complementary')).getByRole('button', { name: /測試庚/ }))
+    expect(within(screen.getByRole('complementary')).getByRole('heading', { level: 2 })).toHaveTextContent('測試庚')
+    // `shop` was highlighted and is not now. Nothing else on the map changed.
+    expect(before).toContain('selected')
+    expect(screen.getByRole('list', { name: 'map' }).innerHTML).toBe(before.replace(' selected', ''))
+  })
+
+  test('[SP-20] a selection in the address that names a hidden entity opens no panel', async () => {
+    window.history.replaceState(null, '', '/?u=test-universe&s=entity:geng')
+    serve()
+    render(<App storage={fakeStorage({ [KEY]: 'p1v1' })} />)
+    await screen.findByRole('list', { name: 'map' })
+    expect(screen.queryByRole('complementary')).not.toBeInTheDocument()
+    expect(document.body).not.toHaveTextContent('測試庚')
+  })
+})
+
+describe('a double tap on the map', () => {
+  test('[PN-15] a double tap on a node makes it the anchor, with a new history entry', async () => {
+    serve()
+    render(<App storage={fakeStorage({ [KEY]: 'all' })} />)
+    const entries = window.history.length
+    fireEvent.doubleClick(await screen.findByText('entity:bing'))
+    expect(window.location.search).toBe('?u=test-universe&a=entity%3Abing')
+    expect(window.history.length).toBe(entries + 1)
+    expect((await screen.findByText('entity:bing')).getAttribute('data-classes')).toContain('anchor')
+  })
+
+  test('[SL-11] a double tap on the line between two groups makes the pair the anchor', async () => {
+    window.history.replaceState(null, '', '/?u=test-universe&d=all&m=multiple')
+    serve()
+    render(<App storage={fakeStorage({ [KEY]: 'all' })} />)
+    // Multiple mode: the id of the line holds the kind. The anchor is still the pair.
+    fireEvent.doubleClick(await screen.findByText('group:guild|group:shop#relationship'))
+    expect(new URLSearchParams(window.location.search).get('a')).toBe('group:guild~group:shop')
+    expect((await screen.findByText('group:guild')).getAttribute('data-classes')).toContain('anchor')
+    expect(screen.getByText('group:shop').getAttribute('data-classes')).toContain('anchor')
   })
 })

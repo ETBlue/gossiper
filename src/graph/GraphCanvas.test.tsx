@@ -77,6 +77,8 @@ vi.mock('cytoscape', () => {
     stop: () => core,
     animate: (view: { zoom: number }) => fake.calls.push(`fit ${view.zoom}`),
     destroy: () => fake.calls.push('destroy'),
+    resize: () => fake.calls.push('resize'),
+    panBy: (by: { x: number; y: number }) => fake.calls.push(`panBy ${by.x} ${by.y}`),
   }
   fake.core = core
   return { default: () => core }
@@ -186,5 +188,72 @@ describe('GraphCanvas: clicks and updates', () => {
     expect([...fake.elements.keys()]).toEqual(['entity:a', 'entity:b'])
     expect(fake.elements.get('entity:b')?.at).toEqual({ x: 200, y: 0 })
     expect(fake.calls).toContain('move entity:b')
+  })
+
+  it('[PN-15] a double tap on a node, a line or a frame asks to make it the anchor', () => {
+    const asked: SelectTarget[] = []
+    render(<GraphCanvas elements={map} onSelect={() => {}} onAnchor={(target) => asked.push(target)} />)
+    const doubleTap = (event: unknown) => fake.handlers.get('dbltap')?.(event)
+    doubleTap({ target: { id: () => 'entity:b', isNode: () => true } })
+    doubleTap({ target: { id: () => 'entity:a|entity:b', isNode: () => false } })
+    // (150, 100) is in both bands: the innermost frame is taken. (-50, -50) is in no frame.
+    doubleTap({ target: fake.core, position: { x: 150, y: 100 } })
+    doubleTap({ target: fake.core, position: { x: -50, y: -50 } })
+    expect(asked).toEqual([
+      { type: 'node', key: 'entity:b' },
+      { type: 'edge', id: 'entity:a|entity:b' },
+      { type: 'node', key: 'group:g' },
+    ])
+  })
+})
+
+describe('GraphCanvas: the size of the map area', () => {
+  type Observer = { fire: () => void }
+  const observers: Observer[] = []
+  beforeEach(() => {
+    observers.length = 0
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        constructor(callback: () => void) {
+          observers.push({ fire: callback })
+        }
+        observe() {}
+        disconnect() {}
+      },
+    )
+  })
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+  const resizeTo = (width: number, height: number) => {
+    fake.size = { width, height }
+    observers.forEach((observer) => observer.fire())
+  }
+
+  it('[LY-31] fits the map again when its area changes size and the reader has not moved the view', () => {
+    render(<GraphCanvas elements={map} onSelect={() => {}} />)
+    fake.calls.length = 0
+    // A panel opens: the area is 360 narrower.
+    resizeTo(640, 800)
+    expect(fake.calls[0]).toBe('resize')
+    expect(fake.calls.filter((call) => call.startsWith('viewport'))).toHaveLength(1)
+    expect(fake.calls.filter((call) => call.startsWith('panBy'))).toHaveLength(0)
+  })
+
+  it('[LY-31] keeps the zoom of the reader when the area changes size, and keeps the centre in the centre', () => {
+    render(<GraphCanvas elements={map} onSelect={() => {}} />)
+    // The reader drags the map.
+    fake.handlers.get('dragpan scrollzoom pinchzoom')?.({})
+    fake.calls.length = 0
+    resizeTo(640, 700)
+    expect(fake.calls).toEqual(['resize', 'panBy -180 -50'])
+  })
+
+  it('[LY-31] does not move the view when the size is the same', () => {
+    render(<GraphCanvas elements={map} onSelect={() => {}} />)
+    fake.calls.length = 0
+    resizeTo(1000, 800)
+    expect(fake.calls).toEqual(['resize'])
   })
 })

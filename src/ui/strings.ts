@@ -104,6 +104,9 @@ export const strings = {
 
   // The panels.
   panel: '詳細資料',
+  line: '兩者之間',
+  and: '與',
+  groupOfKind: (kind: string) => `群組：${kind}`,
   close: '關閉',
   makeAnchor: '設為中心',
   otherNames: '其他名稱',
@@ -115,7 +118,6 @@ export const strings = {
   events: '事件',
   ended: '已結束',
   endedCount: (count: number) => `已結束（${count}）`,
-  formerNames: '曾用名稱',
   mutual: '互相',
   toward: (from: string, to: string) => `${from} 對 ${to}`,
   kindCount: (kind: string, count: number) => `${kind}：${count}`,
@@ -127,8 +129,6 @@ export const strings = {
   endedMark: '已結束',
   truth: { true: '屬實', false: '不屬實', unknown: '真假未知' },
   source: '來源',
-  directionOut: '對',
-  directionIn: '來自',
 
   claimKinds,
   relationshipTypes,
